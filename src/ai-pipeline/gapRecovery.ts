@@ -31,12 +31,16 @@ import { getAudioFile } from '../core/opfs/audio'
  * this gates the (expensive, audio-decoding) once-on-open re-transcription so a
  * song is auto-recovered at most once. Stamped regardless of whether any hole was
  * actually filled, so an unrecoverable song doesn't re-load Whisper every open.
+ * 3: density-regime gate (redistributeDegenerateRuns, pipeline v23) — runs that
+ * were packed onto same-script hallucinated regions and certified approximate
+ * (invisible to hole detection) now re-spread as needs_review holes; one more
+ * automatic pass so those songs' newly-visible holes get aimed re-transcription.
  * 2: round-11 focused re-pass — holes now include disguised approximate runs
  * bounded by verified anchors, slices aim at un-transcribed spans, and splices
  * can be accepted on placed-coverage improvement; previously-stamped songs get
  * one more automatic pass with the wider detection.
  */
-export const GAP_RECOVERY_VERSION = 2
+export const GAP_RECOVERY_VERSION = 3
 
 /**
  * Build a `RefinedAlignment` "alignment view" from the persisted lyrics fields the

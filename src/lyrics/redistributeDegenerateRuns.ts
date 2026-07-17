@@ -51,8 +51,42 @@ const RUN_COVERAGE_MIN = 0.15
  * 55-line proportional run). Corpus separation across every stranger config
  * (English/mixed lyric, JA-mode transcript): real vocal regions carry 2.0–27.1s
  * of audio, while every instrumental blip that must stay rejected (AKFG `ような`
- * and lone song-edge artifacts) carries ≤1.2s. */
+ * and lone song-edge artifacts) carries ≤1.2s.
+ *
+ * SAME-SCRIPT regions additionally need the song to be globally unanchorable
+ * (2026-07-17 Firefox AKFG report): segment-mode Whisper hallucinates
+ * multi-second JA segments over the instrumental breaks of JA songs (a whole
+ * verse was packed onto one at ~2s floors and certified approximate), and the
+ * ≤1.2s calibration above is word-mode data — audio-time alone cannot screen
+ * segment-mode noise. Region-level lexical features cannot separate those
+ * hallucinations from the real regions this clause protects: measured over
+ * every corpus config, accidental 2-char LCS matches give hallucinated regions
+ * region-relative corroboration up to 0.67 while legitimately-rescued
+ * vocalization-line regions sit at exactly 0. What DOES separate them is the
+ * REGIME: the clause's real regions all occur in songs whose transcript is
+ * cross-language garbage globally (stranger-than-heaven's JA-mode pass renders
+ * the EN vocals as garbled Latin — mostly SAME-script, not katakana), where
+ * ≤59.3% of non-blank lines anchor; hallucination-only candidates occur in
+ * healthily-anchored songs (≥63.3%, AKFG fixtures; the Firefox report ~75%)
+ * where char-LCS demonstrably works, so a lexically-dead region is noise, not
+ * blindness. SAME_SCRIPT_DENSITY_MAX_ANCHORED_FRAC = 0.6 splits the corpus
+ * regimes; the gap is thin (0.593 vs 0.633), so the corpus ratchet guards it.
+ * A genuinely cross-script region (JA lyric lines against an EN-forced-pass
+ * Latin transcript in mixed two-pass, matched = 0 structurally) keeps the pure
+ * audio-time rescue regardless of anchoring. */
 const DENSE_REGION_MIN_WORD_TIME_S = 1.5
+const SAME_SCRIPT_DENSITY_MAX_ANCHORED_FRAC = 0.6
+
+/** JA-block chars as kept by normalizeForMatch (its non-Latin alternatives). */
+const JA_MATCH_CHAR = /[぀-ヿー㐀-鿿豈-﫿]/
+/** True when the normalized text is majority-JA — script class for the
+ * cross-script test. normalizeForMatch output is only [a-z] + JA blocks, so
+ * majority-JA vs majority-Latin is a clean binary. */
+function jaDominant(normalized: string): boolean {
+  let ja = 0
+  for (const ch of normalized) if (JA_MATCH_CHAR.test(ch)) ja++
+  return ja * 2 > normalized.length
+}
 
 export interface RedistributionResult {
   lines: TimedLine[]
@@ -127,12 +161,18 @@ export function redistributeDegenerateRuns(
     return scoreLineAlignment(text, windowWords, sourceLanguage).quality === 'good'
   })
 
+  // Share of non-blank lines that anchored — the regime signal for the density
+  // OR-clause's same-script branch (see SAME_SCRIPT_DENSITY_MAX_ANCHORED_FRAC).
+  const nonBlank = lines.filter((l) => lineTextOf(l).trim()).length
+  const anchoredNonBlank = lines.filter((l, k) => lineTextOf(l).trim() && anchored[k]).length
+  const anchoredFrac = nonBlank > 0 ? anchoredNonBlank / nonBlank : 0
+
   let i = 0
   while (i < lines.length) {
     if (anchored[i]) { i++; continue }
     let j = i
     while (j + 1 < lines.length && !anchored[j + 1]) j++
-    redistributeRun(lines, i, j, clean, sourceLanguage, lastTime, redistributed, onActivity)
+    redistributeRun(lines, i, j, clean, sourceLanguage, lastTime, redistributed, onActivity, anchoredFrac)
     i = j + 1
   }
   return { lines, redistributed, onActivity }
@@ -221,6 +261,7 @@ function redistributeRun(
   lastTime: number,
   redistributed: boolean[],
   onActivity: boolean[],
+  anchoredFrac: number,
 ): void {
   if (!runIsDegenerate(lines, from, to, sourceLanguage)) return
   const windowStart = from > 0 ? lines[from - 1].endTime : 0
@@ -253,23 +294,29 @@ function redistributeRun(
   // back to spreading the run across the whole window at floor with onActivity
   // false — an honest needs_review rather than a false approximate on noise.
   const totalRunChars = runTexts.reduce((a, t) => a + normalizeForMatch(t).length, 0)
+  const runJa = jaDominant(runTexts.map(normalizeForMatch).join(''))
   const regions = findActivityRegions(clean, windowStart, windowEnd).filter((r) => {
     if (totalRunChars === 0) return true
     const regionWords = clean.filter((w) => w.endTime > r.start && w.startTime < r.end)
     const spans = computeLineMatchedSpans(runTexts, regionWords)
     const matched = spans.reduce((a, s) => a + (s ? s.matchedChars : 0), 0)
     if (matched / totalRunChars >= RUN_COVERAGE_MIN) return true
-    // Density OR-clause: the lexical gate is blind across scripts. When the
-    // lyric is English (or mixed) but the transcript is JA-mode Whisper, the
-    // real sung vocals come back as katakana that char-LCS can't match, so a
-    // genuine vocal region scores near-zero coverage (stranger-than-heaven's
-    // English verses: cov 0.02–0.13). Keep such a region when it carries real
-    // transcribed audio (not a lone token in dead air). A hallucinated
-    // instrumental blip is a single ≤1.2s word and fails both clauses (AKFG
-    // `ような`: one word, 1s), so this exception protects cross-script vocals
-    // without re-admitting the noise the lexical gate exists to reject.
+    // Density OR-clause: a region whose RUN-coverage is low can still be real
+    // vocals the lexical gate cannot see — a cross-script region (mixed
+    // two-pass: JA lyric lines against the EN-forced pass's Latin transcript),
+    // or any region of a song whose transcript is globally cross-language
+    // garbage (stranger-than-heaven's JA-mode pass over EN vocals: garbled
+    // Latin, cov 0.02–0.13, ≤59% of lines anchor). Keep such a region when it
+    // carries real transcribed audio (not a lone token in dead air: AKFG
+    // `ような`, one word, 1s, fails the time floor). In a healthily-anchored
+    // song, char-LCS demonstrably works — a same-script lexically-dead dense
+    // region there is a hallucinated segment on an instrumental, and packing a
+    // verse onto it is the Firefox AKFG verse-on-break failure.
     const wordTime = regionWords.reduce((a, w) => a + (w.endTime - w.startTime), 0)
-    return wordTime >= DENSE_REGION_MIN_WORD_TIME_S
+    if (wordTime < DENSE_REGION_MIN_WORD_TIME_S) return false
+    const regionChars = regionWords.map((w) => normalizeForMatch(w.word)).join('')
+    if (jaDominant(regionChars) !== runJa) return true
+    return anchoredFrac < SAME_SCRIPT_DENSITY_MAX_ANCHORED_FRAC
   })
   // Words inside the kept (corroborated) regions — the only activity the
   // onActivity → approximate upgrade may credit. A line merely passing over a
