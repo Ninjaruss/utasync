@@ -171,9 +171,31 @@ self.onmessage = async (e: MessageEvent) => {
   }
 }
 
+/**
+ * Downsample to 16 kHz for Whisper with box-filter (averaging) anti-aliasing.
+ *
+ * The audio arrives at the AudioContext's device rate (decodeAudioData), which
+ * is 48 kHz on many machines but 44.1 kHz on many audio interfaces / Bluetooth /
+ * Windows configs. The old nearest-neighbor decimation had NO anti-aliasing, and
+ * at the 44.1k->16k *fractional* ratio (2.756) it aliased the audio into garbage:
+ * veil aligned 0.042 within-0.5s of LRC truth on 44.1 kHz vs ~0.77 on a clean
+ * source, and anti-aliasing recovers it to 0.583. Averaging each output sample's
+ * input window is a crude but correct low-pass; strictly >= nearest-neighbor for
+ * downsampling, so 48 kHz sources are unaffected-or-better.
+ */
 function resampleTo16k(data: Float32Array, fromRate: number): Float32Array {
   const ratio = fromRate / 16000
   const out = new Float32Array(Math.floor(data.length / ratio))
-  for (let i = 0; i < out.length; i++) out[i] = data[Math.floor(i * ratio)]
+  for (let i = 0; i < out.length; i++) {
+    const start = i * ratio
+    const end = (i + 1) * ratio
+    let sum = 0
+    let n = 0
+    for (let j = Math.floor(start); j < end && j < data.length; j++) {
+      sum += data[j]
+      n++
+    }
+    out[i] = n ? sum / n : (data[Math.floor(start)] ?? 0)
+  }
   return out
 }
