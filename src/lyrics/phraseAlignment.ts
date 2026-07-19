@@ -10,7 +10,7 @@ import {
 } from '../ai-pipeline/contentAligner'
 import { derivePhrases, type PhraseNormalizeReport } from './phraseNormalize'
 import { anchorLineByPartialMatch } from '../ai-pipeline/partialMatchAnchor'
-import { realignRepeatedStanzaOccurrences, realignRepeatedRepetitionOnlyLines } from './repeatedStanzaAlignment'
+import { realignRepeatedStanzaOccurrences } from './repeatedStanzaAlignment'
 import { findMergedLineGroups, mergedGroupNeedsRealign } from '../ai-pipeline/alignTimestampMode'
 import { isRepetitionOnlyLine } from './lineAligner'
 import { redistributeDegenerateRuns } from './redistributeDegenerateRuns'
@@ -58,8 +58,6 @@ const LINE_RETRY_EXPAND_LEAD_S = 14
 const LINE_RETRY_EXPAND_TAIL_S = 16
 /** Minimum visible highlight when a row has room before the next start. */
 const MIN_HIGHLIGHT_S = 1.2
-/** Max orphan gap (seconds) to claim for a mis-transcribed line tail. */
-const ORPHAN_GAP_FILL_MAX_S = 4
 /** Silence gap (seconds) after the last transcript word that triggers tail-clipping. */
 const SILENCE_CLIP_THRESHOLD_S = 2.5
 /** Maximum tail to keep after the last word in a clipped line. */
@@ -797,46 +795,6 @@ function realignMergedLineGroups(
       out[lo + k].startTime = nextStart
       out[lo + k].endTime = nextEnd
     }
-  }
-
-  return out
-}
-
-function extendUndershotLinesWithPartialMatch(
-  lines: TimedLine[],
-  words: TranscriptWord[],
-  sourceLanguage: AlignmentLanguage,
-): TimedLine[] {
-  const clean = sanitizeTranscript(words)
-  const lastTime = clean.at(-1)?.endTime ?? 0
-  const out = lines.map((l) => ({ ...l }))
-
-  for (let i = 0; i < out.length; i++) {
-    const nextStart = i + 1 < out.length ? out[i + 1].startTime : lastTime
-    const span = out[i].endTime - out[i].startTime
-    const gap = nextStart - out[i].endTime
-    if (gap <= 0.15 || gap > ORPHAN_GAP_FILL_MAX_S) continue
-    if (span >= MIN_HIGHLIGHT_S && gap < 1.2) continue
-
-    const lineText = out[i].original || out[i].translation
-    const score = scoreLineAlignment(lineText, clean.filter(
-      (w) => w.endTime > out[i].startTime - 4 && w.startTime < nextStart + 4,
-    ), sourceLanguage)
-    if (score.coverage >= 0.82 && span >= MIN_HIGHLIGHT_S) continue
-
-    const partial = retryPartialMatchForLine(
-      lineText,
-      out[i],
-      clean,
-      i > 0 ? out[i - 1].endTime : 0,
-      nextStart,
-      lastTime,
-    )
-    if (!partial) continue
-    const extendedEnd = Math.min(nextStart, Math.max(out[i].endTime, partial.endTime))
-    if (extendedEnd <= out[i].startTime + 0.2) continue
-    if (extendedEnd - out[i].startTime <= span + 0.25) continue
-    out[i].endTime = extendedEnd
   }
 
   return out
@@ -1943,6 +1901,30 @@ export interface RefinedAlignment {
  * project back onto the pasted sheet → validate/retry weak rows. Always keeps
  * the user's pasted row layout; sung phrasing is opt-in via the player UI.
  */
+/**
+ * The refine tuner stages that can be individually disabled via
+ * AlignLyricsOptions.ablate, in execution order. Diagnostic surface only
+ * (ablation measurement in scripts/audit-truth.mjs + honest-truth tests) — the
+ * app never sets `ablate`, so all of these always run in production. Keep in
+ * sync with the `on(key)` guards in refineAlignmentWithPhrases.
+ */
+export const ABLATABLE_STAGES = [
+  'mergedGroups',
+  'repeatedStanza',
+  'snapOwnedChunks',
+  'extendTails',
+  'clipSilenceTails',
+  'interjection',
+  'snapGlyph',
+  'endOutOfMidword',
+  'backfillStarts',
+  'backfillLateStarts',
+  'phoneticLatin',
+  'redistribute',
+  'expandSquashed',
+  'capTails',
+] as const
+
 export function refineAlignmentWithPhrases(
   sheetRows: TimedLine[],
   words: TranscriptWord[],
@@ -1966,44 +1948,53 @@ export function refineAlignmentWithPhrases(
     sourceLanguage,
     pass1.anchorSources,
   )
-  let tunedLines = realignMergedLineGroups(validated.lines, words, sourceLanguage)
-  tunedLines = realignRepeatedStanzaOccurrences(
-    tunedLines,
-    words,
-    lineTexts,
-    sourceLanguage,
-  )
-  tunedLines = realignRepeatedRepetitionOnlyLines(tunedLines, words, lineTexts, sourceLanguage)
-  tunedLines = snapLinesToOwnedChunks(tunedLines, words)
-  tunedLines = extendValidatedLineTails(tunedLines, words)
-  tunedLines = extendUndershotLinesWithPartialMatch(tunedLines, words, sourceLanguage)
-  tunedLines = clipSilencePaddedLineTails(tunedLines, words)
-  tunedLines = recoverInterjectionTiming(tunedLines, words)
-  tunedLines = snapBoundaryToGlyphTransition(tunedLines, words)
-  tunedLines = extendLineEndOutOfMidWord(tunedLines, words)
+  // Ablation hook (diagnostic only — options.ablate is undefined in production,
+  // so every stage runs). Each `on(key)` guard lets scripts/audit-truth.mjs and
+  // the ablation tests disable one tuner stage to measure its real contribution
+  // to ground-truth accuracy. Keys are listed in ABLATABLE_STAGES.
+  const on = (key: string) => !options?.ablate?.has(key)
+  let tunedLines = on('mergedGroups')
+    ? realignMergedLineGroups(validated.lines, words, sourceLanguage)
+    : validated.lines
+  if (on('repeatedStanza')) {
+    tunedLines = realignRepeatedStanzaOccurrences(
+      tunedLines,
+      words,
+      lineTexts,
+      sourceLanguage,
+    )
+  }
+  if (on('snapOwnedChunks')) tunedLines = snapLinesToOwnedChunks(tunedLines, words)
+  if (on('extendTails')) tunedLines = extendValidatedLineTails(tunedLines, words)
+  if (on('clipSilenceTails')) tunedLines = clipSilencePaddedLineTails(tunedLines, words)
+  if (on('interjection')) tunedLines = recoverInterjectionTiming(tunedLines, words)
+  if (on('snapGlyph')) tunedLines = snapBoundaryToGlyphTransition(tunedLines, words)
+  if (on('endOutOfMidword')) tunedLines = extendLineEndOutOfMidWord(tunedLines, words)
   {
     const clean = sanitizeTranscript(words)
     const spans = computeLineMatchedSpans(
       tunedLines.map((l) => l.original || l.translation),
       clean,
     )
-    tunedLines = backfillLineStartsToVocalOnset(tunedLines, clean, spans)
-    tunedLines = backfillLateStartsToMatchedSpan(tunedLines, clean, spans)
+    if (on('backfillStarts')) tunedLines = backfillLineStartsToVocalOnset(tunedLines, clean, spans)
+    if (on('backfillLateStarts')) tunedLines = backfillLateStartsToMatchedSpan(tunedLines, clean, spans)
   }
   // Phonetic recovery presumes the lexical aligner mostly worked (content
   // mode) and only THIS line was misheard. In the proportional fallback the
   // whole layout is interpolation — pinning one line to a phonetic hit there
   // just distorts the uniform scale around it.
-  const phonetic = pass1.mode === 'content'
+  const phonetic = pass1.mode === 'content' && on('phoneticLatin')
     ? recoverLatinLinesByPhoneticAnchor(tunedLines, words, sourceLanguage)
     : { lines: tunedLines, recovered: tunedLines.map(() => false) }
   tunedLines = phonetic.lines
   // Recovered lines are lexically needs_review (misheard by definition), so
   // redistribution would treat them as unanchored and re-time them off their
   // evidence — pass them as anchors so runs break around them instead.
-  const redist = redistributeDegenerateRuns(tunedLines, words, sourceLanguage, phonetic.recovered)
+  const redist = on('redistribute')
+    ? redistributeDegenerateRuns(tunedLines, words, sourceLanguage, phonetic.recovered)
+    : { lines: tunedLines, redistributed: tunedLines.map(() => false), onActivity: tunedLines.map(() => false) }
   tunedLines = redist.lines
-  tunedLines = expandSquashedLineHighlights(tunedLines)
+  if (on('expandSquashed')) tunedLines = expandSquashedLineHighlights(tunedLines)
   const quality = recomputeLineQuality(
     tunedLines,
     words,
@@ -2084,7 +2075,7 @@ export function refineAlignmentWithPhrases(
   // must not do that. upgradeSpans (same lineTexts + sanitized transcript,
   // timing-independent) is reused for coverage. Phrases below sync from the
   // capped lines.
-  if (sourceLanguage !== 'mixed') {
+  if (sourceLanguage !== 'mixed' && on('capTails')) {
     tunedLines = capUnanchoredGapFillTails(tunedLines, words, lineTexts, sourceLanguage, upgradeSpans)
   }
 

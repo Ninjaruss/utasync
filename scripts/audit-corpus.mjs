@@ -30,6 +30,11 @@ const WRITE_BASELINE = process.argv.includes('--write-baseline')
 const CHECK_BASELINE = process.argv.includes('--check-baseline')
 const WRITE_EMBED_CACHE = process.argv.includes('--write-embed-cache')
 const DUMP_PAIRS = process.argv.includes('--dump-pairs')
+// Diagnostic: disable refine tuner stages to see their effect on structural
+// scorecard metrics across the full corpus (incl. the non-truth songs the
+// stages were built for). e.g. --ablate=repeatedStanza,mergedGroups
+const _ablateArg = process.argv.find((a) => a.startsWith('--ablate='))
+const ABLATE = _ablateArg ? new Set(_ablateArg.slice('--ablate='.length).split(',').filter(Boolean)) : undefined
 
 /** Normalize either a word array or a {chunks:[{text,timestamp:[s,e]}]} transcript to TranscriptWord[]. */
 function loadTranscriptWords(path) {
@@ -153,11 +158,11 @@ async function main() {
     let refined
     if (song.transcriptEn) {
       const enWords = loadTranscriptWords(join(FIXTURES, song.transcriptEn))
-      const mixed = refineMixedLanguageAlignment(sheetRows, words, enWords)
+      const mixed = refineMixedLanguageAlignment(sheetRows, words, enWords, { ablate: ABLATE })
       refined = mixed.refined
       words = mixed.transcriptWords
     } else {
-      refined = refineAlignmentWithPhrases(sheetRows, words, song.lang)
+      refined = refineAlignmentWithPhrases(sheetRows, words, song.lang, undefined, { ablate: ABLATE })
     }
 
     // --- boundary metrics, attributed per pass ---

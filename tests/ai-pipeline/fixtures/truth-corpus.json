@@ -1,0 +1,82 @@
+{
+  "_comment": "Human-synced LRC ground-truth corpus for scripts/audit-truth.mjs + honest-truth.test.ts. Each entry runs the REAL refine path over a committed transcript and scores line starts against a committed LRCLIB .lrc fixture (absolute seconds, no offset cancellation). `quarantine` lists sheet-row indices (0-based) that are un-anchorable at source (documented in `quarantineReason`) — excluded from the tight `anchorable` gate but kept in `all`. Paths relative to tests/ai-pipeline/fixtures/.",
+  "songs": [
+    {
+      "name": "veil-word",
+      "lang": "ja",
+      "lyrics": "veil/lyrics.ja.txt",
+      "transcript": "veil/transcript.words.json",
+      "lrc": "lrc-truth/veil.json",
+      "_note": "veil — 須田景凪 (LRCLIB id 34169419, JA-script, dur 201s ≈ 202s transcript). Added 2026-07-18 to widen ablation signal."
+    },
+    {
+      "name": "guitar-loneliness-word",
+      "lang": "ja",
+      "lyrics": "guitar-loneliness/lyrics.ja.txt",
+      "transcript": "guitar-loneliness/transcript.word.json",
+      "lrc": "lrc-truth/guitar-loneliness.json"
+    },
+    {
+      "name": "guitar-loneliness-segment",
+      "lang": "ja",
+      "lyrics": "guitar-loneliness/lyrics.ja.txt",
+      "transcript": "guitar-loneliness/transcript.segment.json",
+      "lrc": "lrc-truth/guitar-loneliness.json"
+    },
+    {
+      "name": "stranger-segment-ja",
+      "lang": "ja",
+      "lyrics": "stranger-than-heaven/lyrics.txt",
+      "transcript": "stranger-than-heaven/transcript.segment.json",
+      "lrc": "lrc-truth/stranger-than-heaven.json",
+      "diagnostic": true,
+      "_note": "NOT a shipped path (English lines are un-anchorable in a ja-only pass). Kept as a diagnostic control; the app uses the two-pass entry below."
+    },
+    {
+      "name": "stranger-two-pass",
+      "lang": "mixed",
+      "lyrics": "stranger-than-heaven/lyrics.txt",
+      "transcript": "stranger-than-heaven/transcript.segment.json",
+      "transcriptEn": "stranger-than-heaven/transcript.segment.forced-en.json",
+      "lrc": "lrc-truth/stranger-than-heaven.json",
+      "_note": "The real app path for a code-switching sheet. Per-line inspection shows errors are a systematic ~1.18s lag + a few real defects (intro English lines early, interjections), NOT an un-anchorable block — so nothing is quarantined; the honest numbers stand as a Phase-2 target."
+    },
+    {
+      "name": "stranger-two-pass-vocals",
+      "lang": "mixed",
+      "lyrics": "stranger-than-heaven/lyrics.txt",
+      "transcript": "stranger-than-heaven/transcript.segment.vocals.json",
+      "transcriptEn": "stranger-than-heaven/transcript.segment.forced-en.vocals.json",
+      "lrc": "lrc-truth/stranger-than-heaven.json",
+      "diagnostic": true,
+      "_note": "The isolate-vocals nudge: SAME song aligned from Demucs-separated vocals (scripts/separate-and-transcribe.mjs) instead of the mixed audio. Measured 2026-07-18: within-0.5s 0.169 vs mixed 0.085, p90 3.40s vs 6.50s — separation ~doubles coverage on this busy mix. Gated by vocal-separation.test.ts."
+    },
+    {
+      "name": "stranger-word-ja",
+      "lang": "ja",
+      "lyrics": "stranger-than-heaven/lyrics.txt",
+      "transcript": "stranger-than-heaven/transcript.word.json",
+      "lrc": "lrc-truth/stranger-than-heaven.json",
+      "diagnostic": true,
+      "_note": "diagnostic — single-pass ja variant, measures placement accuracy for the scorecard-regressing configs"
+    },
+    {
+      "name": "stranger-word-medium-ja",
+      "lang": "ja",
+      "lyrics": "stranger-than-heaven/lyrics.txt",
+      "transcript": "stranger-than-heaven/transcript.word.medium.json",
+      "lrc": "lrc-truth/stranger-than-heaven.json",
+      "diagnostic": true,
+      "_note": "diagnostic — single-pass ja variant, measures placement accuracy for the scorecard-regressing configs"
+    },
+    {
+      "name": "stranger-segment-medium-ja",
+      "lang": "ja",
+      "lyrics": "stranger-than-heaven/lyrics.txt",
+      "transcript": "stranger-than-heaven/transcript.segment.medium.json",
+      "lrc": "lrc-truth/stranger-than-heaven.json",
+      "diagnostic": true,
+      "_note": "diagnostic — single-pass ja variant, measures placement accuracy for the scorecard-regressing configs"
+    }
+  ]
+}

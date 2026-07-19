@@ -11,11 +11,19 @@ import { minLineDuration } from '../../src/lyrics/lineDegeneracy'
 import type { TimedLine } from '../../src/core/types'
 
 /**
- * Fast, deterministic CI guard for the audit corpus. Runs the real phrase-aware
- * alignment over every committed fixture song and asserts the alignment metrics
- * never regress past the snapshot in corpus-baseline.json. Tokenizer-free, so it
- * stays quick; reading + pairing diagnostics live in scripts/audit-corpus.mjs.
+ * SELF-CONSISTENCY CHANGE-DETECTOR — not a correctness gate. Runs the real
+ * phrase-aware alignment over every committed fixture and asserts the metrics
+ * never regress past the self-generated snapshot in corpus-baseline.json.
  *
+ * IMPORTANT: the boundary metrics here (bnd_early/latestart/late/midword) score
+ * the aligned line against computeLineMatchedSpans — the aligner's OWN char-LCS
+ * over the same transcript — so a systematically mis-timed aligner that stays
+ * consistent with its own matcher scores a perfect zero. These are self-
+ * consistency diagnostics, NOT agreement with the singer. The SENIOR accuracy
+ * gate that scores against human-synced LRC truth is honest-truth.test.ts
+ * (scripts/audit-truth.mjs); trust that over this on any conflict.
+ *
+ * Use this to catch unintended behavior *changes*, not to certify correctness.
  * If a fix legitimately changes a metric, re-snapshot with:
  *   npx tsx scripts/audit-corpus.mjs --write-baseline
  */
@@ -149,6 +157,19 @@ describe('audit corpus — alignment non-regression', () => {
       const pass1 = alignLyrics(lineTexts, words, sheetRows, song.lang)
       const bnd1 = computeBoundaryMetrics(pass1.lines, spans, sanitized)
       const bnd2 = computeBoundaryMetrics(refined.lines, spans, sanitized)
+      // Coverage-collapse guard: bnd_measured (how many lines were well-matched
+      // enough to score) is emitted as a string in the baseline so checkBaseline
+      // skips it — but a degenerate fallback that anchors nothing would drop it
+      // from e.g. 31 to 1 while every boundary-defect count stays a pristine 0.
+      // The defect ceilings alone can't catch that, so assert the measured count
+      // does not fall below baseline (small tolerance for benign span drift).
+      const baseMeasured = Number(base.bnd_measured)
+      if (Number.isFinite(baseMeasured) && baseMeasured >= 5) {
+        expect(
+          bnd2.measured,
+          `${song.name} boundary coverage collapsed: ${bnd2.measured} < ${baseMeasured}`,
+        ).toBeGreaterThanOrEqual(baseMeasured - 2)
+      }
       const boundaryChecks = [
         ['bnd_early_p1', bnd1.earlyEnd],
         ['bnd_early_p2', bnd2.earlyEnd],

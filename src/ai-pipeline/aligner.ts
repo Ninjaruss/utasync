@@ -370,6 +370,12 @@ export interface AlignLyricsOptions {
    * lines by quality rank, so demoting labels per pass would flip merge picks;
    * honesty runs once on the merged result instead. */
   skipLabelHonesty?: boolean
+  /** Diagnostic only (scripts/audit-truth.mjs --ablate, honest-truth ablation
+   * tests): a set of refine tuner-stage keys to SKIP, so each heuristic's real
+   * contribution to ground-truth accuracy can be measured by disabling it. See
+   * ABLATABLE_STAGES in phraseAlignment.ts. Undefined in production — every
+   * stage runs. Never set from the app. */
+  ablate?: ReadonlySet<string>
 }
 
 export function alignLyrics(

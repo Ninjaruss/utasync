@@ -209,6 +209,9 @@ export function refineMixedLanguageAlignment(
   sheetRows: TimedLine[],
   jaWords: TranscriptWord[],
   enWords: TranscriptWord[],
+  // Diagnostic only — forwards refine tuner-stage ablation to both inner passes
+  // (scripts/audit-truth.mjs, honest-truth ablation). Undefined in production.
+  opts?: { ablate?: ReadonlySet<string> },
 ): MixedAlignmentResult {
   const lineTexts = sheetRows.map((l) => l.original || l.translation)
   const frac = scriptCharFractions(lineTexts)
@@ -220,10 +223,12 @@ export function refineMixedLanguageAlignment(
   const jaPass = refineAlignmentWithPhrases(sheetRows, jaWords, 'mixed', undefined, {
     contentConfidenceThreshold: scopedConfidenceThreshold(frac.ja),
     skipLabelHonesty: true,
+    ablate: opts?.ablate,
   })
   const enPass = refineAlignmentWithPhrases(sheetRows, enWords, 'mixed', undefined, {
     contentConfidenceThreshold: scopedConfidenceThreshold(frac.en),
     skipLabelHonesty: true,
+    ablate: opts?.ablate,
   })
   const { refined, pickedFrom } = mergeMixedRefinedAlignments(jaPass, enPass, lineTexts)
   const transcriptWords = mergeMixedTranscripts(jaWords, enWords, refined.lines, pickedFrom)

@@ -40,3 +40,6 @@ tests/ai-pipeline/fixtures/*.wav
 
 # Local E2E harness assets (staged audio is copyrighted — never commit)
 public/e2e/
+
+# Cached separated-vocals PCM from scripts/separate-and-transcribe.mjs (large, regeneratable)
+*.vocals44k.f32
