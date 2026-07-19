@@ -35,7 +35,18 @@ function resampleTo16k(data, fromRate) {
   if (fromRate === 16000) return data
   const ratio = fromRate / 16000
   const out = new Float32Array(Math.floor(data.length / ratio))
-  for (let i = 0; i < out.length; i++) out[i] = data[Math.floor(i * ratio)]
+  // Box-filter (average) downsample — crude anti-aliasing. Nearest-neighbor
+  // (the old impl) aliases badly on 44.1k->16k and garbled Whisper's input
+  // (veil aligned 0.042 vs the app's 0.771). Averaging each output sample's
+  // input window suppresses the high-frequency aliases.
+  for (let i = 0; i < out.length; i++) {
+    const start = i * ratio
+    const end = (i + 1) * ratio
+    let sum = 0
+    let n = 0
+    for (let j = Math.floor(start); j < end && j < data.length; j++) { sum += data[j]; n++ }
+    out[i] = n ? sum / n : (data[Math.floor(start)] ?? 0)
+  }
   return out
 }
 
