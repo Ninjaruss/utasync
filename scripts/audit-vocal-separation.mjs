@@ -24,24 +24,32 @@ const F = join(root, 'tests/ai-pipeline/fixtures')
 
 // Each entry pairs a mixed-audio alignment with its vocal-separated twin.
 // `en`/`enVocals` present => the two-pass (mixed-language app) path.
+//
+// CRITICAL: mix and vocals transcripts must come from the SAME Whisper model, or
+// the comparison measures model quality, not separation. Both the `.mix-small`
+// and `.vocals` fixtures here are node whisper-small (scripts/separate-and-
+// transcribe.mjs + scripts/transcribe-file.mjs). Do NOT compare against the
+// committed corpus transcripts (transcript.segment.json / transcript.words.json)
+// — those are a different (better) model, which made veil falsely read "vocals
+// worse" (a −52pt confound; same-model it is +21pt BETTER).
 const SONGS = [
   {
-    name: 'stranger (two-pass)',
+    name: 'stranger (two-pass, busy mix)',
     lang: 'mixed',
     lyrics: 'stranger-than-heaven/lyrics.txt',
     lrc: 'lrc-truth/stranger-than-heaven.json',
-    ja: 'stranger-than-heaven/transcript.segment.json',
-    en: 'stranger-than-heaven/transcript.segment.forced-en.json',
+    ja: 'stranger-than-heaven/transcript.segment.mix-small.json',
+    en: 'stranger-than-heaven/transcript.segment.forced-en.mix-small.json',
     jaVocals: 'stranger-than-heaven/transcript.segment.vocals.json',
     enVocals: 'stranger-than-heaven/transcript.segment.forced-en.vocals.json',
   },
   {
-    name: 'veil (ja)',
+    name: 'veil (ja, clean ballad)',
     lang: 'ja',
     lyrics: 'veil/lyrics.ja.txt',
     lrc: 'lrc-truth/veil.json',
-    ja: 'veil/transcript.words.json',
-    jaVocals: 'veil/transcript.segment.vocals.json',
+    ja: 'veil/transcript.words.mix-small.json',
+    jaVocals: 'veil/transcript.words.vocals.json',
   },
 ]
 
