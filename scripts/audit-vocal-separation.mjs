@@ -25,13 +25,13 @@ const F = join(root, 'tests/ai-pipeline/fixtures')
 // Each entry pairs a mixed-audio alignment with its vocal-separated twin.
 // `en`/`enVocals` present => the two-pass (mixed-language app) path.
 //
-// CRITICAL: mix and vocals transcripts must come from the SAME Whisper model, or
-// the comparison measures model quality, not separation. Both the `.mix-small`
-// and `.vocals` fixtures here are node whisper-small (scripts/separate-and-
-// transcribe.mjs + scripts/transcribe-file.mjs). Do NOT compare against the
-// committed corpus transcripts (transcript.segment.json / transcript.words.json)
-// — those are a different (better) model, which made veil falsely read "vocals
-// worse" (a −52pt confound; same-model it is +21pt BETTER).
+// ⚠️ This does NOT reliably measure the app. nodeWhisper diverges from the app
+// even at the same model+dtype (app runs Whisper at wasm q8; its committed veil
+// transcript aligns 0.771 vs nodeWhisper's 0.042 — likely nodeWhisper's crude
+// resample). So a mix-vs-vocals delta here compares two DEGRADED node transcripts,
+// and separation partly just compensates for that degradation. Whether the nudge
+// helps the real app is UNRESOLVED — measure in-browser (real worker + Demucs +
+// resampling). Keep the mix/vocals models identical here regardless.
 const SONGS = [
   {
     name: 'stranger (two-pass, busy mix)',

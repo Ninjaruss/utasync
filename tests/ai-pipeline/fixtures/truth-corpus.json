@@ -49,7 +49,7 @@
       "transcriptEn": "stranger-than-heaven/transcript.segment.forced-en.vocals.json",
       "lrc": "lrc-truth/stranger-than-heaven.json",
       "diagnostic": true,
-      "_note": "The isolate-vocals nudge: SAME song aligned from Demucs-separated vocals (scripts/separate-and-transcribe.mjs) instead of the mixed audio. Measured 2026-07-18: within-0.5s 0.169 vs mixed 0.085, p90 3.40s vs 6.50s — separation ~doubles coverage on this busy mix. Gated by vocal-separation.test.ts."
+      "_note": "isolate-vocals nudge, aligned from Demucs-separated vocals via nodeWhisper. UNRELIABLE: nodeWhisper diverges from the app (app veil small-q8 aligns 0.771 vs nodeWhisper 0.042, same settings — crude resample), so the 'separation helps 2x' here compared two degraded transcripts. Nudge benefit is UNVERIFIED; only in-app measurement can settle it. See vocal-separation.test.ts."
     },
     {
       "name": "stranger-word-ja",

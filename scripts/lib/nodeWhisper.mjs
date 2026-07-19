@@ -14,11 +14,21 @@ const STRIDE_LENGTH_S = 5
 
 const asrPromises = new Map()
 
-function getAsr(modelId) {
-  if (!asrPromises.has(modelId)) {
-    asrPromises.set(modelId, pipeline('automatic-speech-recognition', modelId, { dtype: 'q8' }))
+// ⚠️ This node harness does NOT match the app's transcription. The app runs
+// Whisper at wasm q8 (inferenceBackend.whisperBackend, all tiers), same as our
+// default here — yet the app's committed veil transcript aligns at 0.771 vs this
+// harness's 0.042 (same model+dtype). The divergence is likely this file's crude
+// nearest-neighbor resampleTo16k (no anti-aliasing) degrading the audio. So
+// absolute accuracy numbers from here are NOT app-representative; use them only
+// for relative/same-harness comparisons, and measure the app in-browser for real
+// numbers. (dtype is exposed for experiments but fp16/fp32 don't match the app
+// either — the app deliberately uses q8, not WebGPU fp16, for Whisper.)
+function getAsr(modelId, dtype = 'q8') {
+  const key = `${modelId}@${dtype}`
+  if (!asrPromises.has(key)) {
+    asrPromises.set(key, pipeline('automatic-speech-recognition', modelId, { dtype }))
   }
-  return asrPromises.get(modelId)
+  return asrPromises.get(key)
 }
 
 function resampleTo16k(data, fromRate) {
@@ -32,7 +42,7 @@ function resampleTo16k(data, fromRate) {
 /** Same shape as src/ai-pipeline/whisperTranscriber.ts transcribeAudio. */
 export async function transcribeAudio(audioData, sampleRate, options = {}) {
   const modelId = options.model ?? WHISPER_MODEL
-  const asr = await getAsr(modelId)
+  const asr = await getAsr(modelId, options.dtype)
   const resampled = resampleTo16k(audioData, sampleRate)
   const totalChunks = Math.max(
     1,

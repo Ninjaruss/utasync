@@ -42,6 +42,7 @@ async function main() {
   const language = argValue('--language', 'japanese')
   const mode = argValue('--mode', 'word')
   const model = argValue('--model', 'Xenova/whisper-small')
+  const dtype = argValue('--dtype', 'q8') // 'fp32' approximates the app's WebGPU fp16
   const out = argValue('--out', `${input}.${mode}.${language}.json`)
 
   const { decodeMp3ToMono } = await import(pathToFileURL(join(root, 'scripts/lib/nodeAudio.mjs')).href)
@@ -54,6 +55,7 @@ async function main() {
     language,
     timestampMode: mode,
     model,
+    dtype,
     onProgress: (p) => process.stdout.write(`\r  ${p}%`),
   })
   process.stdout.write('\n')

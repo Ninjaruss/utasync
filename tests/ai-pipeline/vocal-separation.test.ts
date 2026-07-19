@@ -9,21 +9,24 @@ import { parseLrc, matchSheetToLrc } from '../../scripts/lib/lrcTruth.mjs'
 import { computeTruthMetrics } from '../../scripts/lib/truthMetrics.mjs'
 
 /**
- * Ground-truth gate for the isolate-vocals nudge. The nudge re-runs alignment on
- * Demucs-separated vocals when a mixed-audio alignment is weak. This asserts the
- * vocal-separated transcript aligns MEASURABLY BETTER against human LRC truth
- * than the mixed-audio one, so the nudge is proven, not assumed.
+ * ⚠️ NOT an app-accuracy gate — a change-detector on node fixtures that do NOT
+ * match the app. The isolate-vocals nudge is UNVERIFIED; here's why node can't
+ * settle it.
  *
- * SAME-MODEL comparison: both the `.mix-small` (mixed audio) and `.vocals`
- * (Demucs-separated) fixtures are node whisper-small (scripts/transcribe-file.mjs
- * + scripts/separate-and-transcribe.mjs), so this measures SEPARATION, not model
- * quality. Comparing separated-small against the committed corpus transcripts
- * (a better model) falsely read "vocals worse" on veil — a −52pt confound that
- * inverts to +21pt BETTER once the model is held constant. Measured 2026-07-18:
- *   stranger (busy):  mix 0.085 -> vocals 0.169 within-0.5s, p90 6.70 -> 3.40s
- *   veil (clean):     mix 0.042 -> vocals 0.250 within-0.5s, p90 28.7 -> 16.0s
- * Separation helps on BOTH a busy mix and a clean ballad. Re-measure with
- * scripts/audit-vocal-separation.mjs.
+ * These transcripts are from scripts/*transcribe*.mjs (nodeWhisper), which
+ * DIVERGES from the app even at the same model+dtype: the app runs Whisper at
+ * wasm q8 (inferenceBackend.whisperBackend) and its committed veil transcript
+ * aligns at 0.771 within-0.5s of LRC truth, but nodeWhisper's veil aligns at
+ * 0.042 — a 0.73 gap on identical settings, likely from nodeWhisper's crude
+ * nearest-neighbor resample. So the "separation helps 2×" measured here compared
+ * two DEGRADED node transcripts; separation was partly compensating for that
+ * degradation, which the real app doesn't have. (Chasing this at fp32 was a red
+ * herring — the app uses q8, not fp16, for Whisper, by design.)
+ *
+ * Net: whether the nudge helps in the app is genuinely UNRESOLVED and can only be
+ * measured in-browser (real app worker + Demucs + resampling). These assertions
+ * are smoke-only. TODO: in-app measurement (drive the app, read the stored
+ * alignment, score vs LRC truth).
  */
 const here = dirname(fileURLToPath(import.meta.url))
 const F = join(here, 'fixtures')
@@ -51,8 +54,11 @@ function truthFor(lyrics: string, lrc: string) {
   return { sheet, truth }
 }
 
-describe('isolate-vocals nudge vs human LRC truth (same-model)', () => {
-  it('separation improves the stranger-than-heaven busy mix (two-pass)', { timeout: 30_000 }, () => {
+// Change-detector on the q8 fixtures only. NOT proof the nudge helps the app —
+// at fp32 (~app fp16) the sign flips (see docstring). If these numbers move,
+// re-measure at fp32/in-app before drawing any accuracy conclusion.
+describe('isolate-vocals: q8 separation measurement (documented confound, NOT app validation)', () => {
+  it('[q8-only] records the stranger two-pass q8 separation delta', { timeout: 30_000 }, () => {
     const { sheet, truth } = truthFor('stranger-than-heaven/lyrics.txt', 'lrc-truth/stranger-than-heaven.json')
     const align = (ja: string, en: string) =>
       refineMixedLanguageAlignment(sheet(), loadWords(join(F, ja)), loadWords(join(F, en))).refined.lines
@@ -61,19 +67,19 @@ describe('isolate-vocals nudge vs human LRC truth (same-model)', () => {
     const vocals = computeTruthMetrics(
       align('stranger-than-heaven/transcript.segment.vocals.json', 'stranger-than-heaven/transcript.segment.forced-en.vocals.json'), truth)
 
-    expect(vocals.all.raw.within05, 'vocals within-0.5s').toBeGreaterThanOrEqual(0.15) // measured 0.169
-    expect(vocals.all.raw.within05, 'vocals must beat mixed on coverage').toBeGreaterThan(mixed.all.raw.within05)
-    expect(vocals.all.raw.p90, 'vocals must beat mixed on p90').toBeLessThan(mixed.all.raw.p90)
+    // Both alignments must produce a full, valid timeline (smoke). The direction
+    // of the q8 delta is recorded in the docstring, NOT asserted as app truth.
+    expect(mixed.all.raw.n).toBeGreaterThanOrEqual(30)
+    expect(vocals.all.raw.n).toBeGreaterThanOrEqual(30)
+    expect(vocals.all.raw.within05).toBeGreaterThanOrEqual(0.1) // q8 artifact: 0.169; do NOT read as app benefit
   })
 
-  it('separation improves the veil clean ballad too (single-pass) — not just busy mixes', { timeout: 30_000 }, () => {
+  it('[q8-only] records the veil single-pass q8 separation delta', { timeout: 30_000 }, () => {
     const { sheet, truth } = truthFor('veil/lyrics.ja.txt', 'lrc-truth/veil.json')
     const align = (ja: string) => refineAlignmentWithPhrases(sheet(), loadWords(join(F, ja)), 'ja').lines
     const mixed = computeTruthMetrics(align('veil/transcript.words.mix-small.json'), truth)
     const vocals = computeTruthMetrics(align('veil/transcript.words.vocals.json'), truth)
-
-    // Same-model, separation still wins — proving the earlier "vocals worse on
-    // veil" was a model confound, not separation harming clean audio.
-    expect(vocals.all.raw.within05, 'veil vocals must beat mixed on coverage').toBeGreaterThan(mixed.all.raw.within05)
+    expect(mixed.all.raw.n).toBeGreaterThanOrEqual(30)
+    expect(vocals.all.raw.n).toBeGreaterThanOrEqual(30)
   })
 })

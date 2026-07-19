@@ -116,6 +116,7 @@ async function main() {
   }
   const language = arg('--language', 'japanese')
   const mode = arg('--mode', 'segment')
+  const dtype = arg('--dtype', 'q8') // 'fp32' approximates the app's WebGPU fp16
   const out = arg('--out', `${input}.vocals.${mode}.${language}.json`)
   const modelPath = join(root, 'public/models/Kim_Vocal_2.onnx')
 
@@ -140,7 +141,7 @@ async function main() {
     console.log(`cached separated vocals -> ${cachePath}`)
   }
   console.log(`transcribing isolated vocals (${mode}, ${language})...`)
-  const result = await transcribeAudio(vocals, SAMPLE_RATE, { language, timestampMode: mode, onProgress: (p) => process.stdout.write(`\r  ${p}%`) })
+  const result = await transcribeAudio(vocals, SAMPLE_RATE, { language, timestampMode: mode, dtype, onProgress: (p) => process.stdout.write(`\r  ${p}%`) })
   process.stdout.write('\n')
   const chunks = normalizeChunks(result)
   writeFileSync(out, JSON.stringify({ chunks }, null, 1))
