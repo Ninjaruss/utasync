@@ -1210,8 +1210,9 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
       {mode === 'play' && lyricsUntimed && canPlayback && (
         <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-cinnabar-900/80 bg-cinnabar-950/80">
           <p className="text-[11px] text-white/45 text-pretty">
-            Lyrics are not timed yet. Open Edit → Tap-through to stamp each line while the song plays
-            {hasStoredAudio ? ', or use Auto-align.' : ', or add an audio file for AI align.'}
+            {hasStoredAudio
+              ? 'Lyrics aren’t timed yet. Open Edit to Auto-align, or use Tap-through to stamp each line as the song plays.'
+              : 'Lyrics aren’t timed yet. Open Edit to Tap-through and stamp each line as the song plays, or add an audio file to Auto-align.'}
           </p>
         </div>
       )}

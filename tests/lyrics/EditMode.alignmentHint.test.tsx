@@ -34,7 +34,7 @@ describe('EditMode alignment hint', () => {
     renderHint({ lineAlignmentQuality: allGood, alignmentConfidence: 0.3 })
     expect(screen.getByText(/may not match this recording/i)).toBeTruthy()
     // No accuracy re-align on a mismatch — it can't fix un-matching lyrics.
-    expect(screen.queryByRole('button', { name: /re-align accurately/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /re-align/i })).toBeNull()
   })
 
   it('offers an accurate re-align for block-timing even when every row scores good', () => {
@@ -46,7 +46,7 @@ describe('EditMode alignment hint', () => {
       accurateRealignReason: 'segment-blocks',
     })
     expect(screen.getByText(/analyzed in coarse blocks/i)).toBeTruthy()
-    const btn = screen.getByRole('button', { name: /re-align accurately/i })
+    const btn = screen.getByRole('button', { name: /re-align/i })
     fireEvent.click(btn)
     expect(onAutoAlignAccurate).toHaveBeenCalledTimes(1)
   })
@@ -77,7 +77,7 @@ describe('EditMode alignment hint', () => {
     })
     expect(screen.getByText(/needs a more powerful pass/i)).toBeTruthy()
     expect(screen.getByText(/6 lines couldn.t be verified/i)).toBeTruthy()
-    const btn = screen.getByRole('button', { name: /re-align accurately/i })
+    const btn = screen.getByRole('button', { name: /re-align/i })
     fireEvent.click(btn)
     expect(onAutoAlignAccurate).toHaveBeenCalledTimes(1)
   })

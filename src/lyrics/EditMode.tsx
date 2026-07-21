@@ -613,7 +613,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
                 onClick={onAutoAlignAccurate}
                 className={`${toolbarActionBtn} self-start`}
               >
-                Re-align accurately
+                Re-align
               </button>
             )}
           </div>
@@ -631,7 +631,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
                 onClick={onAutoAlignAccurate}
                 className={`${toolbarActionBtn} self-start`}
               >
-                Re-align accurately
+                Re-align
               </button>
             )}
           </div>
