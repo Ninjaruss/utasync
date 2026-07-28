@@ -94,4 +94,16 @@ describe('TimestampPopover (play & tap)', () => {
     fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
     expect(screen.queryByText(/shift later lines/i)).toBeNull()
   })
+
+  it('Advanced "Move loop" hunts a far-off line: jumps the draft and re-centers the preview', () => {
+    const onSeekPreview = vi.fn()
+    const onCommit = vi.fn()
+    renderPopover(line(10), { onCommit, onSeekPreview })
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    fireEvent.click(screen.getByRole('button', { name: /move loop forward 5 seconds/i }))
+    expect(onSeekPreview).toHaveBeenCalledWith(15) // loop moved so its onset can be heard
+    expect(screen.getByText('0:15.0')).toBeTruthy() // draft followed
+    fireEvent.click(screen.getByText('Done'))
+    expect(onCommit).toHaveBeenCalledWith({ start: 15, end: null, shiftRestBy: undefined })
+  })
 })

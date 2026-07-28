@@ -760,8 +760,13 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
   // editor doesn't clobber it.
   const savedAbLoopRef = useRef<{ a: number | null; b: number | null } | null>(null)
   const startLinePreview = (start: number, end: number) => {
-    const cur = usePlayerStore.getState().abLoop
-    savedAbLoopRef.current = { a: cur.a, b: cur.b }
+    // Save the user's own A/B loop only the FIRST time (re-centering the preview
+    // while hunting for a far-off line must not overwrite the saved loop with the
+    // preview window).
+    if (savedAbLoopRef.current === null) {
+      const cur = usePlayerStore.getState().abLoop
+      savedAbLoopRef.current = { a: cur.a, b: cur.b }
+    }
     // Scale the loop to the line and clamp to the song bounds (never past the end,
     // or the A/B controller can't wrap).
     const { a, b } = lineLoopWindow(start, end, usePlayerStore.getState().duration)

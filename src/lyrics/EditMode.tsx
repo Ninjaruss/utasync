@@ -151,6 +151,7 @@ interface RowProps {
   playhead: () => number
   isPlaying: boolean
   onTogglePlay?: () => void
+  onSeekPreview?: (center: number) => void
   onCommitTimes: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
   onClosePopover: () => void
   /** Where an auto end lands for this line (next line's start). */
@@ -165,7 +166,7 @@ interface RowProps {
 /** One lyric row. Holds local draft text so typing doesn't push a change on every keystroke — committed only on blur, same discipline the old expand-into-panel editor used. */
 function Row({
   line, index, timed, editing, deleteArmed, playheadActive, onStartEdit, onStopEdit, onCommitText, onAdd,
-  onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, isPlaying, onTogglePlay, onCommitTimes, onClosePopover, autoEnd,
+  onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, isPlaying, onTogglePlay, onSeekPreview, onCommitTimes, onClosePopover, autoEnd,
   canCascade, alignmentQuality, showAlignmentQuality,
 }: RowProps) {
   const [original, setOriginal] = useState(line.original)
@@ -310,6 +311,7 @@ function Row({
           onTogglePlay={onTogglePlay ?? (() => {})}
           onCommit={onCommitTimes}
           onClose={onClosePopover}
+          onSeekPreview={onSeekPreview}
           canCascade={canCascade}
         />
       )}
@@ -738,6 +740,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = 
             playhead={playhead}
             isPlaying={isPlaying}
             onTogglePlay={onTogglePlay}
+            onSeekPreview={(t) => onStartLinePreview?.(t, t)}
           onCommitTimes={(patch) => {
             let next = stampTimes(lines, i, patch)
             // "Shift later lines too": propagate the same start offset to every

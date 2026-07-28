@@ -13,6 +13,9 @@ interface Props {
   onTogglePlay: () => void
   onCommit: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
   onClose: () => void
+  /** Move the looped preview to `center` (seconds) — for hunting a line whose
+   * stored time is far from where it actually is, so its onset isn't in the loop. */
+  onSeekPreview?: (center: number) => void
   /** A following line exists → the "shift later lines" option is offered. */
   canCascade?: boolean
 }
@@ -37,7 +40,7 @@ const fineBtn =
  * tabs. End time and the "shift later lines" cascade live behind Advanced so the
  * common case (fix when a line starts) is one obvious action.
  */
-export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onTogglePlay, onCommit, onClose, canCascade = false }: Props) {
+export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onTogglePlay, onCommit, onClose, onSeekPreview, canCascade = false }: Props) {
   const hasExplicitEnd = line.endTime > line.startTime
   const [draftStart, setDraftStart] = useState(line.startTime)
   const [draftEnd, setDraftEnd] = useState<number | null>(hasExplicitEnd ? line.endTime : null)
@@ -59,6 +62,15 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
   const setEndHere = () => {
     const p = playhead()
     if (Number.isFinite(p)) setDraftEnd(round1(Math.max(draftStart + 0.1, p)))
+  }
+  // Coarse hunt: move the draft AND the looped preview by a large step, so a line
+  // whose stored time is nowhere near its real onset can be found (its onset isn't
+  // in the current loop). Then "Set to here" captures the exact moment.
+  const jumpPreview = (d: number) => {
+    const nv = round1(Math.max(0, draftStart + d))
+    setDraftStart(nv)
+    if (draftEnd !== null && draftEnd < nv) setDraftEnd(nv)
+    onSeekPreview?.(nv)
   }
 
   const startDelta = round1(draftStart - line.startTime)
@@ -115,6 +127,13 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
 
       {advanced && (
         <div className="space-y-2 rounded-lg bg-cinnabar-950/60 p-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-white/60 text-pretty">Line far off? Move the loop</span>
+            <div className="flex gap-1.5">
+              <button type="button" onClick={() => jumpPreview(-5)} aria-label="Move loop back 5 seconds" className="px-2.5 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] tabular-nums touch-manipulation">−5s</button>
+              <button type="button" onClick={() => jumpPreview(5)} aria-label="Move loop forward 5 seconds" className="px-2.5 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] tabular-nums touch-manipulation">+5s</button>
+            </div>
+          </div>
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-white/60">End</span>
             <span className="tabular-nums text-white/80">{draftEnd === null ? `auto (${fmt(autoEndTarget)})` : fmt(draftEnd)}</span>
