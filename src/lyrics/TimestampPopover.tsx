@@ -78,7 +78,7 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
 
   return (
     <div
-      className="absolute z-20 mt-1 left-0 right-0 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-2.5 shadow-xl"
+      className="absolute z-20 mt-1 left-0 right-0 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-2.5 shadow-lg shadow-black/40"
       onClick={(e) => e.stopPropagation()}
     >
       {lineLabel && <p className="text-xs text-white/40 truncate">{lineLabel}</p>}
@@ -98,7 +98,7 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
           {isPlaying ? (
             <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" /><rect x="9" y="3" width="3" height="10" rx="1" /></svg>
           ) : (
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.5v9l7-4.5-7-4.5Z" /></svg>
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="translate-x-[1px]"><path d="M5 3.5v9l7-4.5-7-4.5Z" /></svg>
           )}
         </button>
         <button
@@ -166,7 +166,7 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
             onCommit({ start: draftStart, end: draftEnd, shiftRestBy: cascade ? startDelta : undefined })
             onClose()
           }}
-          className="min-h-11 flex-1 rounded-lg bg-cinnabar-accent text-white text-sm font-medium touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
+          className="min-h-11 flex-1 rounded-lg bg-white/10 border border-white/10 text-white text-sm font-medium touch-manipulation hover:bg-white/[0.15] transition-[background-color,transform] duration-150 ease-out active:scale-[0.98]"
         >
           Done
         </button>
