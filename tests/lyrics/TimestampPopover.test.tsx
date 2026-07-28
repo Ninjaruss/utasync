@@ -19,31 +19,29 @@ const renderPopover = (l: TimedLine, over: Partial<Parameters<typeof TimestampPo
     />,
   )
 
-describe('TimestampPopover (play & tap)', () => {
+describe('TimestampPopover (judge-and-nudge)', () => {
   it('shows the current start time', () => {
     renderPopover(line(42))
     expect(screen.getByText('0:42.0')).toBeTruthy()
   })
 
-  it('"Set to here" captures the live playhead as the start', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit, playhead: () => 12.34 })
-    fireEvent.click(screen.getByText('Set to here'))
-    expect(screen.getByText('0:12.3')).toBeTruthy() // readout updated
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 12.3, end: null, shiftRestBy: undefined })
-  })
-
-  it('fine-nudges the start by ±0.1s', () => {
+  it('"Later" moves the start 0.1s later', () => {
     const onCommit = vi.fn()
     renderPopover(line(10), { onCommit })
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.1 seconds/i }))
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.1 seconds/i }))
+    fireEvent.click(screen.getByText(/Later/))
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10.2, end: null, shiftRestBy: undefined })
+    expect(onCommit).toHaveBeenCalledWith({ start: 10.1, end: null, shiftRestBy: undefined })
   })
 
-  it('play/pause button reflects state and toggles playback', () => {
+  it('"Earlier" moves the start 0.1s earlier', () => {
+    const onCommit = vi.fn()
+    renderPopover(line(10), { onCommit })
+    fireEvent.click(screen.getByRole('button', { name: /earlier/i }))
+    fireEvent.click(screen.getByText('Done'))
+    expect(onCommit).toHaveBeenCalledWith({ start: 9.9, end: null, shiftRestBy: undefined })
+  })
+
+  it('play/pause reflects state and toggles playback', () => {
     const onTogglePlay = vi.fn()
     renderPopover(line(10), { onTogglePlay, isPlaying: false })
     fireEvent.click(screen.getByRole('button', { name: /play preview/i }))
@@ -61,49 +59,51 @@ describe('TimestampPopover (play & tap)', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('keeps End and cascade behind Advanced (common case stays simple)', () => {
+  it('keeps bigger steps, End, and cascade behind Advanced', () => {
     renderPopover(line(10), { canCascade: true })
     expect(screen.queryByText(/shift later lines/i)).toBeNull()
-    expect(screen.queryByText(/^End$/)).toBeNull()
+    expect(screen.queryByText(/bigger steps/i)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    expect(screen.getByText(/bigger steps/i)).toBeTruthy()
     expect(screen.getByText(/shift later lines/i)).toBeTruthy()
-    expect(screen.getByText(/^End$/)).toBeTruthy()
   })
 
-  it('Advanced: sets an explicit end from the playhead', () => {
+  it('Advanced: a bigger step moves the start by 1s', () => {
     const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit, playhead: () => 15 })
+    renderPopover(line(10), { onCommit })
     fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
-    fireEvent.click(screen.getByText('Set here'))
+    fireEvent.click(screen.getByRole('button', { name: /later by 1 second/i }))
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10, end: 15, shiftRestBy: undefined })
+    expect(onCommit).toHaveBeenCalledWith({ start: 11, end: null, shiftRestBy: undefined })
   })
 
   it('Advanced: cascade commits a shiftRestBy offset', () => {
     const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit, canCascade: true, playhead: () => 12 })
-    fireEvent.click(screen.getByText('Set to here')) // start → 12 (delta +2)
+    renderPopover(line(10), { onCommit, canCascade: true })
+    fireEvent.click(screen.getByText(/Later/)) // start → 10.1 (delta +0.1)
     fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
     fireEvent.click(screen.getByRole('checkbox', { name: /shift later lines/i }))
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 12, end: null, shiftRestBy: 2 })
+    expect(onCommit).toHaveBeenCalledWith({ start: 10.1, end: null, shiftRestBy: 0.1 })
   })
 
-  it('hides the cascade toggle when there is no following line', () => {
-    renderPopover(line(10)) // canCascade defaults false
-    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
-    expect(screen.queryByText(/shift later lines/i)).toBeNull()
+  // Snap to vocal onset — only when the callback is provided (local audio).
+  it('does not show snap when snapping is unavailable', () => {
+    renderPopover(line(10)) // no onSnapToOnset
+    expect(screen.queryByText(/vocal onset/i)).toBeNull()
   })
 
-  it('Advanced "Move loop" hunts a far-off line: jumps the draft and re-centers the preview', () => {
-    const onSeekPreview = vi.fn()
-    const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit, onSeekPreview })
-    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
-    fireEvent.click(screen.getByRole('button', { name: /move loop forward 5 seconds/i }))
-    expect(onSeekPreview).toHaveBeenCalledWith(15) // loop moved so its onset can be heard
-    expect(screen.getByText('0:15.0')).toBeTruthy() // draft followed
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 15, end: null, shiftRestBy: undefined })
+  it('auto-snaps the start to the detected onset on open', async () => {
+    const onSnapToOnset = vi.fn(async () => 11.7)
+    renderPopover(line(10), { onSnapToOnset })
+    expect(await screen.findByText('0:11.7')).toBeTruthy() // draft moved to the onset
+    expect(onSnapToOnset).toHaveBeenCalledWith(10)
+    expect(screen.getByText(/Snapped to vocal onset/i)).toBeTruthy()
+  })
+
+  it('shows a fallback message when no clear onset is found', async () => {
+    const onSnapToOnset = vi.fn(async () => null)
+    renderPopover(line(10), { onSnapToOnset })
+    expect(await screen.findByText(/No clear onset/i)).toBeTruthy()
   })
 })

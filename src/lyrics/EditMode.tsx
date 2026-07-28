@@ -33,6 +33,9 @@ interface Props {
   onStartLinePreview?: (start: number, end: number) => void
   /** Stop the looped preview and restore the prior A/B loop. */
   onStopLinePreview?: () => void
+  /** Acoustically detect the nearest sung onset to `near` (seconds) for the timing
+   * editor's "Snap to vocal" — resolves null when no audio / no clear onset. */
+  onSnapToOnset?: (near: number) => Promise<number | null>
   /** Whether this song has a local audio file the app can decode (AI align, export). YouTube streaming alone does not count. */
   hasLocalAudio: boolean
   title: string
@@ -152,6 +155,7 @@ interface RowProps {
   isPlaying: boolean
   onTogglePlay?: () => void
   onSeekPreview?: (center: number) => void
+  onSnapToOnset?: (near: number) => Promise<number | null>
   onCommitTimes: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
   onClosePopover: () => void
   /** Where an auto end lands for this line (next line's start). */
@@ -166,7 +170,7 @@ interface RowProps {
 /** One lyric row. Holds local draft text so typing doesn't push a change on every keystroke — committed only on blur, same discipline the old expand-into-panel editor used. */
 function Row({
   line, index, timed, editing, deleteArmed, playheadActive, onStartEdit, onStopEdit, onCommitText, onAdd,
-  onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, isPlaying, onTogglePlay, onSeekPreview, onCommitTimes, onClosePopover, autoEnd,
+  onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, isPlaying, onTogglePlay, onSeekPreview, onSnapToOnset, onCommitTimes, onClosePopover, autoEnd,
   canCascade, alignmentQuality, showAlignmentQuality,
 }: RowProps) {
   const [original, setOriginal] = useState(line.original)
@@ -312,6 +316,7 @@ function Row({
           onCommit={onCommitTimes}
           onClose={onClosePopover}
           onSeekPreview={onSeekPreview}
+          onSnapToOnset={onSnapToOnset}
           canCascade={canCascade}
         />
       )}
@@ -319,7 +324,7 @@ function Row({
   )
 }
 
-export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = false, onTogglePlay, onStartLinePreview, onStopLinePreview, hasLocalAudio, title, artist, sourceLanguage, onChangeLines, onAutoAlign, showTapSync, onTapSync, onReplaceLyrics, onPausePlayback, lineAlignmentQuality, showAlignmentQuality = true, needsMixedRealign = false, recoverableGapCount = 0, onRecoverGaps, recoveringGaps = false, recoverGapsStatus, alignmentConfidence, accurateRealignReason = null, onAutoAlignAccurate, onFixTiming }: Props) {
+export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = false, onTogglePlay, onStartLinePreview, onStopLinePreview, onSnapToOnset, hasLocalAudio, title, artist, sourceLanguage, onChangeLines, onAutoAlign, showTapSync, onTapSync, onReplaceLyrics, onPausePlayback, lineAlignmentQuality, showAlignmentQuality = true, needsMixedRealign = false, recoverableGapCount = 0, onRecoverGaps, recoveringGaps = false, recoverGapsStatus, alignmentConfidence, accurateRealignReason = null, onAutoAlignAccurate, onFixTiming }: Props) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [openPopover, setOpenPopover] = useState<number | null>(null)
   const [deleteArmed, setDeleteArmed] = useState<number | null>(null)
@@ -741,6 +746,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = 
             isPlaying={isPlaying}
             onTogglePlay={onTogglePlay}
             onSeekPreview={(t) => onStartLinePreview?.(t, t)}
+            onSnapToOnset={onSnapToOnset}
           onCommitTimes={(patch) => {
             let next = stampTimes(lines, i, patch)
             // "Shift later lines too": propagate the same start offset to every

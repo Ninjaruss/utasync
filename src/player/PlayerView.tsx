@@ -59,6 +59,8 @@ import { exportAbLoopClip, exportAbLoopPlaylistClip, abLoopHasTimedLyrics, abLoo
 import { createPlaylistEntry, shouldAdvancePlaylistAfterCycle, wrapPlaylistIndex } from './abLoopPlaylist'
 import { useAbLoopPlaylistStore } from './abLoopPlaylistStore'
 import { getAudioFile } from '../core/opfs/audio'
+import { decodeAudioFileToMono } from '../core/audio/decodeToMono'
+import { computeVocalActivity, nearestOnset } from '../ai-pipeline/vocalActivity'
 import { PlayerControls } from './PlayerControls'
 import { DisplayMenu } from './DisplayMenu'
 import { YouTubePlaybackPanel } from './YouTubePlaybackPanel'
@@ -785,6 +787,31 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
     savedAbLoopRef.current = null
   }
 
+  // "Snap to vocal onset" for the timing editor: decode the audio once (cached),
+  // then run the vocal-activity onset detector on a SMALL window around the target
+  // — a full-song envelope on the main thread would jank. Best-effort on the raw
+  // mix; the user corrects with Earlier/Later.
+  const pcmRef = useRef<{ data: Float32Array; sampleRate: number } | null>(null)
+  useEffect(() => { pcmRef.current = null }, [song?.id])
+  const snapToOnset = async (near: number): Promise<number | null> => {
+    if (!hasStoredAudio || !song) return null
+    try {
+      if (!pcmRef.current) {
+        pcmRef.current = await decodeAudioFileToMono(await getAudioFile(song.id))
+      }
+      const { data, sampleRate } = pcmRef.current
+      const sliceStart = Math.max(0, near - 2)
+      const from = Math.floor(sliceStart * sampleRate)
+      const to = Math.min(data.length, Math.ceil((near + 2) * sampleRate))
+      if (to - from < sampleRate * 0.5) return null
+      const sig = computeVocalActivity(data.subarray(from, to), sampleRate, { source: 'mix' })
+      const rel = nearestOnset(sig, near - sliceStart, { maxBefore: 1.5, slackAfter: 1.5, minStrength: 0.15 })
+      return rel == null ? null : Math.round((sliceStart + rel) * 10) / 10
+    } catch {
+      return null
+    }
+  }
+
   const beginAlignment = (mode: AlignMode, accurateReadings = false) => {
     setAlignAccurateReadings(accurateReadings)
     if (mode === 'tap') {
@@ -1402,6 +1429,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
               onTogglePlay={togglePlay}
               onStartLinePreview={startLinePreview}
               onStopLinePreview={stopLinePreview}
+              onSnapToOnset={hasStoredAudio ? snapToOnset : undefined}
               hasLocalAudio={hasStoredAudio}
               title={song?.title ?? ''}
               artist={song?.artist ?? ''}

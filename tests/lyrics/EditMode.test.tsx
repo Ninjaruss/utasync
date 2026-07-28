@@ -32,23 +32,23 @@ describe('EditMode', () => {
     const { onChangeLines } = renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
     expect(onChangeLines).not.toHaveBeenCalled()
-    expect(screen.getByText('Set to here')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /later/i })).toBeTruthy()
   })
 
-  it('"Set to here" stamps the current playhead time', () => {
-    const { onChangeLines } = renderEditMode() // harness playhead = 9
+  it('nudging Later stamps a later start', () => {
+    const { onChangeLines } = renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    fireEvent.click(screen.getByText('Set to here'))
+    fireEvent.click(screen.getByRole('button', { name: /later/i })) // line 2 start 0 → 0.1
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
-    expect(next[1].startTime).toBe(9)
+    expect(next[1].startTime).toBe(0.1)
   })
 
   it('committing an end via Advanced stamps endTime', () => {
     const { onChangeLines } = renderEditMode() // harness playhead = 9
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
     fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
-    fireEvent.click(screen.getByText('Set here'))
+    fireEvent.click(screen.getByText('Set to playhead'))
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
     expect(next[0]).toMatchObject({ startTime: 0, endTime: 9 })
@@ -59,13 +59,13 @@ describe('EditMode', () => {
     const onStopLinePreview = vi.fn()
     const { onChangeLines } = renderEditMode({ seek, onStartLinePreview: vi.fn(), onStopLinePreview, playhead: () => 4 })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    expect(screen.getByText('Set to here')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /later/i })).toBeTruthy()
     const list = screen.getByLabelText('Lyric lines')
     fireEvent.click(list)
     expect(onChangeLines).not.toHaveBeenCalled()
     expect(onStopLinePreview).toHaveBeenCalled()
     expect(seek).toHaveBeenLastCalledWith(4)
-    expect(screen.queryByText('Set to here')).toBeNull()
+    expect(screen.queryByRole('button', { name: /later/i })).toBeNull()
   })
 
   it('tapping another lyric cancels the open timing editor', () => {
@@ -75,7 +75,7 @@ describe('EditMode', () => {
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
     fireEvent.click(screen.getByText('a'))
     expect(onStopLinePreview).toHaveBeenCalled()
-    expect(screen.queryByText('Set to here')).toBeNull()
+    expect(screen.queryByRole('button', { name: /later/i })).toBeNull()
     expect(screen.getByLabelText('Original text')).toBeTruthy()
   })
 
@@ -354,7 +354,7 @@ describe('EditMode', () => {
     ]
     const { onChangeLines } = renderEditMode({ lines: three })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.1 seconds/i })) // start 0 → 0.1
+    fireEvent.click(screen.getByRole('button', { name: /later/i })) // start 0 → 0.1
     fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
     fireEvent.click(screen.getByRole('checkbox', { name: /shift later lines/i }))
     fireEvent.click(screen.getByText('Done'))
@@ -502,7 +502,7 @@ describe('EditMode — readable guidance + tintable icons (UI pass)', () => {
   it('renders the timing-editor instruction at a readable size', () => {
     renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    const instruction = screen.getByText(/the moment you hear/i)
+    const instruction = screen.getByText(/nudge until the highlight/i)
     expect(instruction.className).toContain('text-[11px]')
     expect(instruction.className).not.toContain('text-[10px]')
   })
