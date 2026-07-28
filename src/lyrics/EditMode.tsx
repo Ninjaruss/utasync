@@ -24,6 +24,15 @@ interface Props {
   seek?: (time: number) => void
   onScrubStart?: () => void
   onScrubEnd?: () => void
+  /** Whether audio is currently playing — for the timing editor's play/pause. */
+  isPlaying?: boolean
+  /** Toggle playback (used by the timing editor's play/pause). */
+  onTogglePlay?: () => void
+  /** Start a looped preview around `center` (seconds) for the play-and-tap timing
+   * editor; the player sets an A/B window and plays. */
+  onStartLinePreview?: (center: number) => void
+  /** Stop the looped preview and restore the prior A/B loop. */
+  onStopLinePreview?: () => void
   /** Whether this song has a local audio file the app can decode (AI align, export). YouTube streaming alone does not count. */
   hasLocalAudio: boolean
   title: string
@@ -140,9 +149,8 @@ interface RowProps {
   popoverOpen: boolean
   playheadActive: boolean
   playhead: () => number
-  seek?: (time: number) => void
-  onScrubStart?: () => void
-  onScrubEnd?: () => void
+  isPlaying: boolean
+  onTogglePlay?: () => void
   onCommitTimes: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
   onClosePopover: () => void
   /** Where an auto end lands for this line (next line's start). */
@@ -157,7 +165,7 @@ interface RowProps {
 /** One lyric row. Holds local draft text so typing doesn't push a change on every keystroke — committed only on blur, same discipline the old expand-into-panel editor used. */
 function Row({
   line, index, timed, editing, deleteArmed, playheadActive, onStartEdit, onStopEdit, onCommitText, onAdd,
-  onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, seek, onScrubStart, onScrubEnd, onCommitTimes, onClosePopover, autoEnd,
+  onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, isPlaying, onTogglePlay, onCommitTimes, onClosePopover, autoEnd,
   canCascade, alignmentQuality, showAlignmentQuality,
 }: RowProps) {
   const [original, setOriginal] = useState(line.original)
@@ -298,11 +306,10 @@ function Row({
           line={line}
           autoEnd={autoEnd}
           playhead={playhead}
+          isPlaying={isPlaying}
+          onTogglePlay={onTogglePlay ?? (() => {})}
           onCommit={onCommitTimes}
           onClose={onClosePopover}
-          onScrub={seek}
-          onScrubStart={onScrubStart}
-          onScrubEnd={onScrubEnd}
           canCascade={canCascade}
         />
       )}
@@ -310,7 +317,7 @@ function Row({
   )
 }
 
-export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart, onScrubEnd, hasLocalAudio, title, artist, sourceLanguage, onChangeLines, onAutoAlign, showTapSync, onTapSync, onReplaceLyrics, onPausePlayback, lineAlignmentQuality, showAlignmentQuality = true, needsMixedRealign = false, recoverableGapCount = 0, onRecoverGaps, recoveringGaps = false, recoverGapsStatus, alignmentConfidence, accurateRealignReason = null, onAutoAlignAccurate, onFixTiming }: Props) {
+export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = false, onTogglePlay, onStartLinePreview, onStopLinePreview, hasLocalAudio, title, artist, sourceLanguage, onChangeLines, onAutoAlign, showTapSync, onTapSync, onReplaceLyrics, onPausePlayback, lineAlignmentQuality, showAlignmentQuality = true, needsMixedRealign = false, recoverableGapCount = 0, onRecoverGaps, recoveringGaps = false, recoverGapsStatus, alignmentConfidence, accurateRealignReason = null, onAutoAlignAccurate, onFixTiming }: Props) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [openPopover, setOpenPopover] = useState<number | null>(null)
   const [deleteArmed, setDeleteArmed] = useState<number | null>(null)
@@ -417,14 +424,17 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
 
   useEffect(() => () => { if (deleteTimer.current) clearTimeout(deleteTimer.current) }, [])
 
-  const revertPreview = () => {
+  // Stop the looped line preview and return the playhead to where it was before
+  // editing began — so opening the timing editor never leaves playback parked
+  // somewhere else.
+  const endPreview = () => {
+    onStopLinePreview?.()
     seek?.(previewReturnRef.current)
-    onScrubEnd?.()
   }
 
   const cancelPopover = () => {
     if (openPopover === null) return
-    revertPreview()
+    endPreview()
     setOpenPopover(null)
   }
 
@@ -433,10 +443,12 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
       cancelPopover()
       return
     }
-    if (openPopover !== null) revertPreview()
+    if (openPopover !== null) endPreview()
     previewReturnRef.current = playhead()
     setOpenPopover(i)
-    seek?.(linePlaybackStart(lines[i]))
+    // Loop the audio around this line so the user can tap "Set to here" the moment
+    // they hear it start (and retry). Falls back gracefully if there's no audio.
+    onStartLinePreview?.(lines[i].startTime)
   }
 
   const startEdit = (i: number) => {
@@ -447,6 +459,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
   }
 
   const closePopoverAfterCommit = () => {
+    endPreview()
     setOpenPopover(null)
   }
 
@@ -488,6 +501,15 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
   useEffect(() => {
     playheadRowRef.current?.scrollIntoView({ block: 'center' })
   }, [])
+
+  // When the timing editor opens on a line, scroll that row toward the top so the
+  // editor (rendered below the row) has room and never clips at the list's bottom
+  // edge. A bottom spacer (rendered while open) guarantees the scroll room. This
+  // scrolls to the EDITED line only — never off to other lines.
+  const editedRowRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (openPopover !== null) editedRowRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }, [openPopover])
 
   // needs_review lines plus approximate lines squashed below their sung floor
   // (see offTimingLineCount) — a visibly-squashed row is off-timing no matter
@@ -697,7 +719,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
         onClick={() => { if (openPopover !== null) cancelPopover() }}
       >
         {lines.map((line, i) => (
-          <div key={i} ref={activePlayheadIndex === i ? playheadRowRef : undefined} onClick={(e) => e.stopPropagation()}>
+          <div key={i} ref={openPopover === i ? editedRowRef : (activePlayheadIndex === i ? playheadRowRef : undefined)} onClick={(e) => e.stopPropagation()}>
           <Row
             line={line}
             index={i}
@@ -714,9 +736,8 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
             popoverOpen={openPopover === i}
             playheadActive={activePlayheadIndex === i}
             playhead={playhead}
-            seek={seek}
-            onScrubStart={onScrubStart}
-          onScrubEnd={onScrubEnd}
+            isPlaying={isPlaying}
+            onTogglePlay={onTogglePlay}
           onCommitTimes={(patch) => {
             let next = stampTimes(lines, i, patch)
             // "Shift later lines too": propagate the same start offset to every
@@ -732,6 +753,8 @@ export function EditMode({ lines, playhead, playheadPosition, seek, onScrubStart
         />
           </div>
         ))}
+        {/* Scroll room so the in-row timing editor never clips at the bottom edge. */}
+        {openPopover !== null && <div aria-hidden="true" style={{ height: 320 }} />}
       </div>
 
       {confirmAutoAlign && (

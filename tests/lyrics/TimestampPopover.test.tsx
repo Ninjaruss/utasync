@@ -6,162 +6,92 @@ import type { TimedLine } from '../../src/core/types'
 const line = (startTime: number, endTime = startTime): TimedLine => ({ startTime, endTime, original: 'a', translation: '' })
 
 const renderPopover = (l: TimedLine, over: Partial<Parameters<typeof TimestampPopover>[0]> = {}) =>
-  render(<TimestampPopover line={l} autoEnd={l.startTime + 4} playhead={() => 0} onCommit={vi.fn()} onClose={vi.fn()} {...over} />)
+  render(
+    <TimestampPopover
+      line={l}
+      autoEnd={l.startTime + 4}
+      playhead={() => 0}
+      isPlaying={false}
+      onTogglePlay={vi.fn()}
+      onCommit={vi.fn()}
+      onClose={vi.fn()}
+      {...over}
+    />,
+  )
 
-describe('TimestampPopover', () => {
-  it('shows a scrub slider seeded with the line start', () => {
+describe('TimestampPopover (play & tap)', () => {
+  it('shows the current start time', () => {
     renderPopover(line(42))
-    const slider = screen.getByLabelText('Scrub start timestamp') as HTMLInputElement
-    expect(Number(slider.value)).toBe(42)
+    expect(screen.getByText('0:42.0')).toBeTruthy()
   })
 
-  it('dragging the slider updates the displayed time without committing', () => {
+  it('"Set to here" captures the live playhead as the start', () => {
     const onCommit = vi.fn()
-    const onScrub = vi.fn()
-    renderPopover(line(42), { onCommit, onScrub })
-    fireEvent.change(screen.getByLabelText('Scrub start timestamp'), { target: { value: '50' } })
-    // Readout keeps tenths so sub-second nudges are visible.
-    expect(screen.getByText('0:50.0')).toBeTruthy()
-    expect(onScrub).toHaveBeenCalledWith(50)
-    expect(onCommit).not.toHaveBeenCalled()
-  })
-
-  it('Done commits the draft start (end stays auto) and closes', () => {
-    const onCommit = vi.fn()
-    const onClose = vi.fn()
-    renderPopover(line(10), { onCommit, onClose })
-    fireEvent.change(screen.getByLabelText('Scrub start timestamp'), { target: { value: '12' } })
+    renderPopover(line(10), { onCommit, playhead: () => 12.34 })
+    fireEvent.click(screen.getByText('Set to here'))
+    expect(screen.getByText('0:12.3')).toBeTruthy() // readout updated
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 12, end: null })
-    expect(onClose).toHaveBeenCalled()
+    expect(onCommit).toHaveBeenCalledWith({ start: 12.3, end: null, shiftRestBy: undefined })
   })
 
-  it('switching to End shows an auto end seeded from the next line, and dragging makes it explicit', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit })
-    expect(screen.getByText('auto')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'End' }))
-    const slider = screen.getByLabelText('Scrub end timestamp') as HTMLInputElement
-    expect(Number(slider.value)).toBe(14) // autoEnd = start + 4
-    fireEvent.change(slider, { target: { value: '13' } })
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10, end: 13 })
-  })
-
-  it('an explicit end seeds the End slider and Auto clears it back to null', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10, 15), { onCommit })
-    fireEvent.click(screen.getByRole('tab', { name: 'End' }))
-    expect(Number((screen.getByLabelText('Scrub end timestamp') as HTMLInputElement).value)).toBe(15)
-    fireEvent.click(screen.getByText('Auto'))
-    expect(screen.getByText('auto')).toBeTruthy()
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10, end: null })
-  })
-
-  it('the End slider cannot precede the draft start', () => {
-    renderPopover(line(10, 11))
-    fireEvent.click(screen.getByRole('tab', { name: 'End' }))
-    const slider = screen.getByLabelText('Scrub end timestamp') as HTMLInputElement
-    expect(Number(slider.min)).toBeGreaterThan(10)
-  })
-
-  it('dragging the start past an explicit end drags the end along', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10, 12), { onCommit })
-    fireEvent.change(screen.getByLabelText('Scrub start timestamp'), { target: { value: '14' } })
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 14, end: 14 })
-  })
-
-  // Wave 2, item 2: nudge buttons + "Use current position" + a draft-relative
-  // window so a badly-misplaced line can actually be moved, not just wiggled.
-  it('nudging +0.1s raises the draft start', () => {
+  it('fine-nudges the start by ±0.1s', () => {
     const onCommit = vi.fn()
     renderPopover(line(10), { onCommit })
     fireEvent.click(screen.getByRole('button', { name: /forward 0\.1 seconds/i }))
+    fireEvent.click(screen.getByRole('button', { name: /forward 0\.1 seconds/i }))
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10.1, end: null })
+    expect(onCommit).toHaveBeenCalledWith({ start: 10.2, end: null, shiftRestBy: undefined })
   })
 
-  it('nudging −0.5s lowers the draft start', () => {
+  it('play/pause button reflects state and toggles playback', () => {
+    const onTogglePlay = vi.fn()
+    renderPopover(line(10), { onTogglePlay, isPlaying: false })
+    fireEvent.click(screen.getByRole('button', { name: /play preview/i }))
+    expect(onTogglePlay).toHaveBeenCalled()
+    renderPopover(line(10), { isPlaying: true })
+    expect(screen.getByRole('button', { name: /pause preview/i })).toBeTruthy()
+  })
+
+  it('Cancel closes without committing', () => {
     const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit })
-    fireEvent.click(screen.getByRole('button', { name: /back 0\.5 seconds/i }))
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 9.5, end: null })
+    const onClose = vi.fn()
+    renderPopover(line(10), { onCommit, onClose })
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
   })
 
-  it('nudges the active End anchor, keeping it after the start', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10, 15), { onCommit })
-    fireEvent.click(screen.getByRole('tab', { name: 'End' }))
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.5 seconds/i }))
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10, end: 15.5 })
-  })
-
-  it('"Use current position" snaps the draft start to the current playhead', () => {
-    const onCommit = vi.fn()
-    const onScrub = vi.fn()
-    renderPopover(line(10), { onCommit, onScrub, playhead: () => 88 })
-    fireEvent.click(screen.getByRole('button', { name: /use current position/i }))
-    // 88s is well outside the original ±15s window — the readout still shows it.
-    expect(screen.getByText('1:28.0')).toBeTruthy()
-    expect(onScrub).toHaveBeenCalledWith(88)
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 88, end: null })
-  })
-
-  it('re-centers the scrub window on the draft so it never dead-ends at the edge', () => {
-    renderPopover(line(10), { playhead: () => 88 })
-    fireEvent.click(screen.getByRole('button', { name: /use current position/i }))
-    const slider = screen.getByLabelText('Scrub start timestamp') as HTMLInputElement
-    // Window followed the jump to 88 rather than staying pinned near 10.
-    expect(Number(slider.max)).toBeGreaterThan(88)
-    expect(Number(slider.min)).toBeGreaterThan(60)
-  })
-
-  // Whole-line "Line" mode: shift start+end together (the late/early fix).
-  it('Line mode nudges the whole line, preserving duration', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10, 13), { onCommit }) // explicit 3s duration
-    fireEvent.click(screen.getByRole('tab', { name: 'Whole line' }))
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.5 seconds/i }))
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10.5, end: 13.5, shiftRestBy: undefined })
-  })
-
-  it('Line mode on an auto-end line moves only the start (end stays auto)', () => {
-    const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit })
-    fireEvent.click(screen.getByRole('tab', { name: 'Whole line' }))
-    fireEvent.click(screen.getByRole('button', { name: /back 0\.1 seconds/i }))
-    fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 9.9, end: null, shiftRestBy: undefined })
-  })
-
-  // Cascade: propagate the same offset to following lines.
-  it('hides the cascade toggle when there is no following line', () => {
-    renderPopover(line(10))
+  it('keeps End and cascade behind Advanced (common case stays simple)', () => {
+    renderPopover(line(10), { canCascade: true })
     expect(screen.queryByText(/shift later lines/i)).toBeNull()
+    expect(screen.queryByText(/^End$/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    expect(screen.getByText(/shift later lines/i)).toBeTruthy()
+    expect(screen.getByText(/^End$/)).toBeTruthy()
   })
 
-  it('commits a shiftRestBy offset when the cascade toggle is checked', () => {
+  it('Advanced: sets an explicit end from the playhead', () => {
     const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit, canCascade: true })
-    fireEvent.click(screen.getByRole('tab', { name: 'Whole line' }))
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.5 seconds/i }))
-    fireEvent.click(screen.getByRole('checkbox'))
+    renderPopover(line(10), { onCommit, playhead: () => 15 })
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    fireEvent.click(screen.getByText('Set here'))
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit).toHaveBeenCalledWith({ start: 10.5, end: null, shiftRestBy: 0.5 })
+    expect(onCommit).toHaveBeenCalledWith({ start: 10, end: 15, shiftRestBy: undefined })
   })
 
-  it('leaves following lines alone when the cascade toggle is unchecked', () => {
+  it('Advanced: cascade commits a shiftRestBy offset', () => {
     const onCommit = vi.fn()
-    renderPopover(line(10), { onCommit, canCascade: true })
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.5 seconds/i }))
+    renderPopover(line(10), { onCommit, canCascade: true, playhead: () => 12 })
+    fireEvent.click(screen.getByText('Set to here')) // start → 12 (delta +2)
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /shift later lines/i }))
     fireEvent.click(screen.getByText('Done'))
-    expect(onCommit.mock.calls[0][0].shiftRestBy).toBeUndefined()
+    expect(onCommit).toHaveBeenCalledWith({ start: 12, end: null, shiftRestBy: 2 })
+  })
+
+  it('hides the cascade toggle when there is no following line', () => {
+    renderPopover(line(10)) // canCascade defaults false
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    expect(screen.queryByText(/shift later lines/i)).toBeNull()
   })
 })

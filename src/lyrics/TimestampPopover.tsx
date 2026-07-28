@@ -3,25 +3,22 @@ import type { TimedLine } from '../core/types'
 
 interface Props {
   line: TimedLine
-  /** Where an auto end lands right now (next line's start), for slider init/display. */
+  /** Where an auto end lands right now (next line's start), for the End display. */
   autoEnd: number
+  /** Live current playback time — read when the user taps "Set to here". */
   playhead: () => number
-  /** `shiftRestBy` (seconds) asks the editor to shift every following line by that
-   * delta too — the "this whole section drifted" cascade. Omitted/0 = this line only. */
+  /** Whether audio is currently playing (the looped preview around this line). */
+  isPlaying: boolean
+  /** Toggle the looped preview playback. */
+  onTogglePlay: () => void
   onCommit: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
   onClose: () => void
-  onScrub?: (time: number) => void
-  onScrubStart?: () => void
-  onScrubEnd?: () => void
-  /** Whether a following line exists — gates the "shift later lines too" toggle. */
+  /** A following line exists → the "shift later lines" option is offered. */
   canCascade?: boolean
 }
 
-type Mode = 'start' | 'end' | 'line'
-
 function fmt(t: number): string {
   if (!Number.isFinite(t) || t < 0) return '—'
-  // Keep tenths — sub-second nudges (±0.1s) must be visible in the readout.
   const rounded = Math.round(t * 10) / 10
   const m = Math.floor(rounded / 60)
   const s = rounded - m * 60
@@ -30,179 +27,127 @@ function fmt(t: number): string {
 
 const round1 = (t: number) => Math.round(t * 10) / 10
 
-const anchorTabBase = 'flex-1 min-h-11 py-1 rounded-lg text-xs font-medium touch-manipulation transition-colors'
-const nudgeBtn =
-  'min-h-11 flex-1 rounded-lg border border-cinnabar-800 text-white/70 text-xs tabular-nums touch-manipulation hover:border-cinnabar-accent/50 hover:text-white transition-[color,border-color,transform] duration-150 ease-out active:scale-[0.96]'
-const anchorTabOn = 'bg-cinnabar-accent text-white'
-const anchorTabOff = 'bg-cinnabar-950 text-white/50'
+const fineBtn =
+  'min-h-11 flex-1 rounded-lg border border-cinnabar-800 text-white/70 text-sm tabular-nums touch-manipulation hover:border-cinnabar-accent/50 hover:text-white transition-[color,border-color,transform] duration-150 ease-out active:scale-[0.96]'
 
 /**
- * Edits a line's timing without committing until Done. A Start | End | Line
- * toggle picks what the slider/nudges move: Start or End scrubs that one anchor;
- * Line shifts the whole line (start+end together) — the "this line came in
- * late/early" fix. End starts as "Auto" (follows the next line) until dragged.
- * With following lines present, "Shift later lines too" propagates the same
- * offset to the rest of the song. Dragging previews the audio position live.
+ * Play-and-tap line-timing editor. The audio loops around this line (set up by
+ * EditMode); the user taps "Set to here" the moment they hear the line begin,
+ * then fine-tunes by ±0.1s. Deliberately minimal — no scrub slider, no anchor
+ * tabs. End time and the "shift later lines" cascade live behind Advanced so the
+ * common case (fix when a line starts) is one obvious action.
  */
-export function TimestampPopover({ line, autoEnd, playhead, onCommit, onClose, onScrub, onScrubStart, onScrubEnd, canCascade = false }: Props) {
+export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onTogglePlay, onCommit, onClose, canCascade = false }: Props) {
   const hasExplicitEnd = line.endTime > line.startTime
-  const [mode, setMode] = useState<Mode>('start')
   const [draftStart, setDraftStart] = useState(line.startTime)
   const [draftEnd, setDraftEnd] = useState<number | null>(hasExplicitEnd ? line.endTime : null)
+  const [advanced, setAdvanced] = useState(false)
   const [cascade, setCascade] = useState(false)
 
-  // Slider value for the active mode. An auto end scrubs from where it currently
-  // lands so grabbing the slider feels anchored, not arbitrary.
   const autoEndTarget = Number.isFinite(autoEnd) ? autoEnd : draftStart + 3
-  const effectiveEnd = draftEnd ?? autoEndTarget
-  const value = mode === 'end' ? effectiveEnd : draftStart
-  // The ±15s window follows the DRAFT (not the original line time), so it
-  // re-centers as the draft moves — dragging never dead-ends at an edge, and a
-  // badly-misplaced line jumped via "Use current position" lands inside the
-  // window instead of pinned to the far rail.
-  const min = mode === 'end' ? Math.max(draftStart + 0.1, value - 15) : Math.max(0, value - 15)
-  const max = value + 15
 
   const setStart = (t: number) => {
     const v = round1(Math.max(0, t))
     setDraftStart(v)
-    // Keep an explicit end from being overtaken while moving the start.
     if (draftEnd !== null && draftEnd < v) setDraftEnd(v)
-    onScrub?.(v)
   }
-  const setEnd = (t: number) => {
-    const v = round1(Math.max(draftStart + 0.1, t))
-    setDraftEnd(v)
-    onScrub?.(v)
-  }
-  // Move the whole line, preserving duration. Clamp at 0 so the start never goes
-  // negative (the end slides by the same amount that the start actually moved).
-  const shiftLineBy = (delta: number) => {
-    const eff = Math.max(delta, -draftStart)
-    const ns = round1(draftStart + eff)
-    setDraftStart(ns)
-    if (draftEnd !== null) setDraftEnd(round1(draftEnd + eff))
-    onScrub?.(ns)
-  }
-  const moveLine = (t: number) => shiftLineBy(round1(Math.max(0, t)) - draftStart)
-  const move = (t: number) => (mode === 'start' ? setStart(t) : mode === 'end' ? setEnd(t) : moveLine(t))
-  const nudge = (delta: number) =>
-    mode === 'start' ? setStart(draftStart + delta)
-    : mode === 'end' ? setEnd(effectiveEnd + delta)
-    : shiftLineBy(delta)
-  const useCurrentPosition = () => {
+  const setToHere = () => {
     const p = playhead()
-    if (!Number.isFinite(p)) return
-    if (mode === 'start') setStart(p)
-    else if (mode === 'end') setEnd(p)
-    else moveLine(p)
+    if (Number.isFinite(p)) setStart(p)
+  }
+  const nudgeStart = (d: number) => setStart(draftStart + d)
+  const setEndHere = () => {
+    const p = playhead()
+    if (Number.isFinite(p)) setDraftEnd(round1(Math.max(draftStart + 0.1, p)))
   }
 
   const startDelta = round1(draftStart - line.startTime)
-  const selectMode = (m: Mode) => {
-    setMode(m)
-    // The cascade only belongs to whole-line moves; leaving that mode clears it so
-    // a checkbox ticked earlier can never silently shift the song from another tab.
-    if (m !== 'line') setCascade(false)
-  }
-  const tab = (m: Mode, label: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={mode === m}
-      onClick={() => selectMode(m)}
-      className={`${anchorTabBase} ${mode === m ? anchorTabOn : anchorTabOff}`}
-    >
-      {label}
-    </button>
-  )
+  const lineLabel = (line.original || line.translation || '').trim()
 
   return (
     <div
-      className="absolute z-20 mt-1 left-0 right-0 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-2 shadow-xl"
+      className="absolute z-20 mt-1 left-0 right-0 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-2.5 shadow-xl"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex gap-1" role="tablist" aria-label="Timestamp anchor">
-        {tab('start', 'Start')}
-        {tab('end', 'End')}
-        {tab('line', 'Whole line')}
+      {lineLabel && <p className="text-xs text-white/40 truncate">{lineLabel}</p>}
+
+      <div className="flex items-center justify-center gap-2">
+        <span className="text-2xl font-semibold tabular-nums text-white">{fmt(draftStart)}</span>
+        <span className="text-xs text-white/40">start</span>
       </div>
-      <p className="text-xs text-white/60 text-center text-pretty">
-        {mode === 'line' ? 'Moves the whole line · ' : ''}Drag to preview · tap outside to cancel
-      </p>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={0.1}
-        value={value}
-        onPointerDown={() => onScrubStart?.()}
-        onPointerUp={() => onScrubEnd?.()}
-        onChange={(e) => move(Number(e.target.value))}
-        aria-label={mode === 'start' ? 'Scrub start timestamp' : mode === 'end' ? 'Scrub end timestamp' : 'Move whole line'}
-        className="w-full accent-cinnabar-accent"
-      />
-      <div className="flex items-center gap-1.5">
-        {([-0.5, -0.1, 0.1, 0.5] as const).map((d) => (
-          <button
-            key={d}
-            type="button"
-            onClick={() => nudge(d)}
-            aria-label={`${d < 0 ? 'Back' : 'Forward'} ${Math.abs(d)} seconds`}
-            className={nudgeBtn}
-          >
-            {d > 0 ? '+' : '−'}{Math.abs(d)}s
-          </button>
-        ))}
+
+      <div className="flex items-stretch gap-2">
+        <button
+          type="button"
+          onClick={onTogglePlay}
+          aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+          className="min-h-12 w-12 shrink-0 flex items-center justify-center rounded-lg border border-cinnabar-800 text-white/80 touch-manipulation hover:border-cinnabar-accent/50 transition-[color,border-color,transform] duration-150 ease-out active:scale-[0.96]"
+        >
+          {isPlaying ? (
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" /><rect x="9" y="3" width="3" height="10" rx="1" /></svg>
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.5v9l7-4.5-7-4.5Z" /></svg>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={setToHere}
+          className="min-h-12 flex-1 rounded-lg bg-cinnabar-accent text-white text-sm font-semibold touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
+        >
+          Set to here
+        </button>
       </div>
+      <p className="text-[11px] text-white/45 text-center text-pretty">Tap it the moment you hear this line start — the audio loops so you can retry.</p>
+
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => nudgeStart(-0.1)} aria-label="Back 0.1 seconds" className={fineBtn}>−0.1s</button>
+        <button type="button" onClick={() => nudgeStart(0.1)} aria-label="Forward 0.1 seconds" className={fineBtn}>+0.1s</button>
+      </div>
+
       <button
         type="button"
-        onClick={useCurrentPosition}
-        className="w-full min-h-11 rounded-lg border border-dashed border-cinnabar-800 text-white/60 text-xs touch-manipulation hover:border-cinnabar-accent/50 hover:text-white transition-[color,border-color,transform] duration-150 ease-out active:scale-[0.96]"
+        onClick={() => setAdvanced((v) => !v)}
+        className="w-full min-h-9 text-xs text-white/50 hover:text-white/80 touch-manipulation transition-colors"
+        aria-expanded={advanced}
       >
-        Use current position
+        {advanced ? 'Hide advanced ▴' : 'Advanced ▾'}
       </button>
-      {canCascade && mode === 'line' && (
-        <label className="flex items-center gap-2 min-h-11 px-1 text-xs text-white/70 touch-manipulation cursor-pointer">
-          <input
-            type="checkbox"
-            checked={cascade}
-            onChange={(e) => setCascade(e.target.checked)}
-            className="accent-cinnabar-accent w-4 h-4 shrink-0"
-          />
-          <span className="text-pretty">
-            Shift later lines by the same amount
-            {cascade && startDelta !== 0 && (
-              <span className="text-white/40 tabular-nums"> ({startDelta > 0 ? '+' : '−'}{Math.abs(startDelta)}s)</span>
-            )}
-          </span>
-        </label>
-      )}
-      <div className="flex items-center gap-2">
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 text-xs">
-          <span className={`tabular-nums ${mode !== 'end' ? 'text-white font-semibold' : 'text-white/40'}`}>{fmt(draftStart)}</span>
-          <span className="text-white/30">–</span>
-          <span className={`tabular-nums ${mode !== 'start' ? 'text-white font-semibold' : 'text-white/40'}`}>
-            {draftEnd === null ? 'auto' : fmt(draftEnd)}
-          </span>
-          {mode === 'end' && draftEnd !== null && (
-            <button
-              type="button"
-              onClick={() => { setDraftEnd(null); onScrub?.(autoEndTarget) }}
-              className="ml-0.5 px-2 py-0.5 rounded-full bg-cinnabar-950 text-white/60 text-[10px] touch-manipulation"
-              aria-label="Clear end — follow the next line"
-            >
-              Auto
-            </button>
+
+      {advanced && (
+        <div className="space-y-2 rounded-lg bg-cinnabar-950/60 p-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-white/60">End</span>
+            <span className="tabular-nums text-white/80">{draftEnd === null ? `auto (${fmt(autoEndTarget)})` : fmt(draftEnd)}</span>
+            <div className="flex gap-1.5">
+              <button type="button" onClick={setEndHere} className="px-2 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] touch-manipulation">Set here</button>
+              {draftEnd !== null && (
+                <button type="button" onClick={() => setDraftEnd(null)} className="px-2 min-h-9 rounded-md bg-cinnabar-900 text-white/60 text-[11px] touch-manipulation" aria-label="Clear end — follow the next line">Auto</button>
+              )}
+            </div>
+          </div>
+          {canCascade && (
+            <label className="flex items-center gap-2 min-h-9 text-xs text-white/70 touch-manipulation cursor-pointer">
+              <input type="checkbox" checked={cascade} onChange={(e) => setCascade(e.target.checked)} className="accent-cinnabar-accent w-4 h-4 shrink-0" />
+              <span className="text-pretty">
+                Shift later lines by the same amount
+                {cascade && startDelta !== 0 && (
+                  <span className="text-white/40 tabular-nums"> ({startDelta > 0 ? '+' : '−'}{Math.abs(startDelta)}s)</span>
+                )}
+              </span>
+            </label>
           )}
         </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onClose} className="min-h-11 px-4 rounded-lg text-white/50 text-xs touch-manipulation hover:text-white/80 transition-colors">Cancel</button>
         <button
           type="button"
           onClick={() => {
             onCommit({ start: draftStart, end: draftEnd, shiftRestBy: cascade ? startDelta : undefined })
             onClose()
           }}
-          className="shrink-0 min-h-11 px-6 rounded-lg bg-cinnabar-accent text-white text-xs font-medium touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
+          className="min-h-11 flex-1 rounded-lg bg-cinnabar-accent text-white text-sm font-medium touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
         >
           Done
         </button>

@@ -754,6 +754,30 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
     }
   }
 
+  // Play-and-tap timing editor (Edit mode): loop a short window around the line
+  // being edited so the user can tap "Set to here" as they hear it start. Reuses
+  // the A/B-loop engine; saves and restores the user's own loop so opening the
+  // editor doesn't clobber it.
+  const savedAbLoopRef = useRef<{ a: number | null; b: number | null } | null>(null)
+  const startLinePreview = (center: number) => {
+    const cur = usePlayerStore.getState().abLoop
+    savedAbLoopRef.current = { a: cur.a, b: cur.b }
+    const a = Math.max(0, center - 2)
+    setABLoop({ a, b: center + 3 })
+    seek(a)
+    if (isYouTube) ytRef.current?.play()
+    else engine.play()
+    setPlaybackState('playing')
+  }
+  const stopLinePreview = () => {
+    if (isYouTube) ytRef.current?.pause()
+    else engine.pause()
+    if (usePlayerStore.getState().playbackState === 'playing') setPlaybackState('paused')
+    const saved = savedAbLoopRef.current
+    setABLoop({ a: saved?.a ?? null, b: saved?.b ?? null })
+    savedAbLoopRef.current = null
+  }
+
   const beginAlignment = (mode: AlignMode, accurateReadings = false) => {
     setAlignAccurateReadings(accurateReadings)
     if (mode === 'tap') {
@@ -1367,6 +1391,10 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
               seek={seek}
               onScrubStart={onScrubStart}
               onScrubEnd={onScrubEnd}
+              isPlaying={playbackState === 'playing'}
+              onTogglePlay={togglePlay}
+              onStartLinePreview={startLinePreview}
+              onStopLinePreview={stopLinePreview}
               hasLocalAudio={hasStoredAudio}
               title={song?.title ?? ''}
               artist={song?.artist ?? ''}

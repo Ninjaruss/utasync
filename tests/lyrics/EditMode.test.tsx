@@ -28,57 +28,54 @@ function renderEditMode(overrides: Partial<Parameters<typeof EditMode>[0]> = {})
 }
 
 describe('EditMode', () => {
-  it('tapping the timestamp pill opens a popover instead of stamping', () => {
+  it('tapping the timestamp pill opens the timing editor instead of stamping', () => {
     const { onChangeLines } = renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
     expect(onChangeLines).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Scrub start timestamp')).toBeTruthy()
+    expect(screen.getByText('Set to here')).toBeTruthy()
   })
 
-  it('committing the popover stamps the chosen time', () => {
-    const { onChangeLines } = renderEditMode()
+  it('"Set to here" stamps the current playhead time', () => {
+    const { onChangeLines } = renderEditMode() // harness playhead = 9
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    fireEvent.change(screen.getByLabelText('Scrub start timestamp'), { target: { value: '9' } })
+    fireEvent.click(screen.getByText('Set to here'))
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
     expect(next[1].startTime).toBe(9)
   })
 
-  it('committing an end anchor from the popover stamps endTime', () => {
-    const { onChangeLines } = renderEditMode()
+  it('committing an end via Advanced stamps endTime', () => {
+    const { onChangeLines } = renderEditMode() // harness playhead = 9
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    fireEvent.click(screen.getByRole('tab', { name: 'End' }))
-    fireEvent.change(screen.getByLabelText('Scrub end timestamp'), { target: { value: '3.5' } })
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
+    fireEvent.click(screen.getByText('Set here'))
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
-    expect(next[0]).toMatchObject({ startTime: 0, endTime: 3.5 })
+    expect(next[0]).toMatchObject({ startTime: 0, endTime: 9 })
   })
 
-  it('dismissing the popover does not stamp and reverts the preview position', () => {
+  it('dismissing the editor does not stamp and restores the pre-edit playhead', () => {
     const seek = vi.fn()
-    const onScrubEnd = vi.fn()
-    const { onChangeLines } = renderEditMode({ seek, onScrubStart: vi.fn(), onScrubEnd, playhead: () => 4 })
+    const onStopLinePreview = vi.fn()
+    const { onChangeLines } = renderEditMode({ seek, onStartLinePreview: vi.fn(), onStopLinePreview, playhead: () => 4 })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    fireEvent.change(screen.getByLabelText('Scrub start timestamp'), { target: { value: '9' } })
-    expect(seek).toHaveBeenCalledWith(9)
+    expect(screen.getByText('Set to here')).toBeTruthy()
     const list = screen.getByLabelText('Lyric lines')
     fireEvent.click(list)
     expect(onChangeLines).not.toHaveBeenCalled()
+    expect(onStopLinePreview).toHaveBeenCalled()
     expect(seek).toHaveBeenLastCalledWith(4)
-    expect(onScrubEnd).toHaveBeenCalled()
-    expect(screen.queryByLabelText('Scrub start timestamp')).toBeNull()
+    expect(screen.queryByText('Set to here')).toBeNull()
   })
 
-  it('tapping another lyric cancels an open timestamp preview', () => {
+  it('tapping another lyric cancels the open timing editor', () => {
     const seek = vi.fn()
-    const onScrubEnd = vi.fn()
-    renderEditMode({ seek, onScrubStart: vi.fn(), onScrubEnd, playhead: () => 4 })
+    const onStopLinePreview = vi.fn()
+    renderEditMode({ seek, onStartLinePreview: vi.fn(), onStopLinePreview, playhead: () => 4 })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    fireEvent.change(screen.getByLabelText('Scrub start timestamp'), { target: { value: '9' } })
     fireEvent.click(screen.getByText('a'))
-    expect(seek).toHaveBeenCalledWith(4)
-    expect(onScrubEnd).toHaveBeenCalled()
-    expect(screen.queryByLabelText('Scrub start timestamp')).toBeNull()
+    expect(onStopLinePreview).toHaveBeenCalled()
+    expect(screen.queryByText('Set to here')).toBeNull()
     expect(screen.getByLabelText('Original text')).toBeTruthy()
   })
 
@@ -349,7 +346,7 @@ describe('EditMode', () => {
     expect(onChangeLines).toHaveBeenCalledTimes(1) // no editor-level undo fired
   })
 
-  it('the popover cascade shifts every following line by the same offset', () => {
+  it('the Advanced cascade shifts every following line by the same offset', () => {
     const three: TimedLine[] = [
       { startTime: 0, endTime: 2, original: 'a', translation: '' },
       { startTime: 5, endTime: 7, original: 'b', translation: '' },
@@ -357,14 +354,14 @@ describe('EditMode', () => {
     ]
     const { onChangeLines } = renderEditMode({ lines: three })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Whole line' }))
-    fireEvent.click(screen.getByRole('button', { name: /forward 0\.5 seconds/i }))
+    fireEvent.click(screen.getByRole('button', { name: /forward 0\.1 seconds/i })) // start 0 → 0.1
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
     fireEvent.click(screen.getByRole('checkbox', { name: /shift later lines/i }))
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
-    expect(next[0].startTime).toBe(0.5)
-    expect(next[1].startTime).toBe(5.5)
-    expect(next[2].startTime).toBe(10.5)
+    expect(next[0].startTime).toBe(0.1)
+    expect(next[1].startTime).toBe(5.1)
+    expect(next[2].startTime).toBe(10.1)
   })
 
   it('undo/redo buttons are disabled when there is nothing to undo/redo', () => {
@@ -502,12 +499,11 @@ describe('EditMode — readable guidance + tintable icons (UI pass)', () => {
     expect(hint.className).not.toContain('text-[10px]')
   })
 
-  it('renders the timestamp popover instruction at text-xs text-white/60', () => {
+  it('renders the timing-editor instruction at a readable size', () => {
     renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    const instruction = screen.getByText(/drag to preview/i)
-    expect(instruction.className).toContain('text-xs')
-    expect(instruction.className).toContain('text-white/60')
+    const instruction = screen.getByText(/the moment you hear/i)
+    expect(instruction.className).toContain('text-[11px]')
     expect(instruction.className).not.toContain('text-[10px]')
   })
 
