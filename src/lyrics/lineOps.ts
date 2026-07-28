@@ -1,5 +1,29 @@
-import type { TimedLine } from '../core/types'
+import type { TimedLine, LineAlignmentQuality } from '../core/types'
 import { enforceLineMonotonicity } from './phraseAlignment'
+
+/**
+ * After the user corrects a line's start, carry the same correction onto the lines
+ * that drifted WITH it — but stop at the first already-confident ('good') line, so
+ * correctly-aligned lines are never disturbed. This is the smart alternative to a
+ * blunt "shift everything after": the alignment's own per-line quality bounds how
+ * far the fix propagates. No-ops without a quality signal (manual songs) or a zero
+ * delta, so it can only ever help. `fromIndex` (the corrected line) is left as-is.
+ */
+export function autoCorrectFollowing(
+  lines: TimedLine[],
+  fromIndex: number,
+  delta: number,
+  quality?: LineAlignmentQuality[],
+): TimedLine[] {
+  if (!quality || delta === 0) return lines
+  const out = lines.map((l) => ({ ...l }))
+  for (let i = fromIndex + 1; i < out.length; i++) {
+    if (quality[i] === 'good') break // alignment already correct from here — boundary
+    out[i] = shiftLine(out[i], delta)
+  }
+  enforceLineMonotonicity(out)
+  return out
+}
 
 /** Replace one element immutably. */
 function replaceAt(lines: TimedLine[], i: number, next: TimedLine): TimedLine[] {

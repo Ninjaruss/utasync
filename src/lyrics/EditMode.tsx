@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TimedLine, Language, LineAlignmentQuality } from '../core/types'
-import { stampTimes, setText, addLine, deleteLine, shiftLinesFrom } from './lineOps'
+import { stampTimes, setText, addLine, deleteLine, autoCorrectFollowing } from './lineOps'
 import { SecondLanguagePanel } from './SecondLanguagePanel'
 import { TimestampPopover } from './TimestampPopover'
 import {
@@ -156,12 +156,10 @@ interface RowProps {
   onTogglePlay?: () => void
   onSeekPreview?: (center: number) => void
   onSnapToOnset?: (near: number) => Promise<number | null>
-  onCommitTimes: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
+  onCommitTimes: (patch: { start: number; end: number | null }) => void
   onClosePopover: () => void
   /** Where an auto end lands for this line (next line's start). */
   autoEnd: number
-  /** A following line exists → the popover's "shift later lines too" is offered. */
-  canCascade: boolean
   alignmentQuality?: LineAlignmentQuality
   showAlignmentQuality?: boolean
 }
@@ -171,7 +169,7 @@ interface RowProps {
 function Row({
   line, index, timed, editing, deleteArmed, playheadActive, onStartEdit, onStopEdit, onCommitText, onAdd,
   onArmDelete, onConfirmDelete, onOpenPopover, popoverOpen, playhead, isPlaying, onTogglePlay, onSeekPreview, onSnapToOnset, onCommitTimes, onClosePopover, autoEnd,
-  canCascade, alignmentQuality, showAlignmentQuality,
+  alignmentQuality, showAlignmentQuality,
 }: RowProps) {
   const [original, setOriginal] = useState(line.original)
   const [translation, setTranslation] = useState(line.translation)
@@ -317,7 +315,6 @@ function Row({
           onClose={onClosePopover}
           onSeekPreview={onSeekPreview}
           onSnapToOnset={onSnapToOnset}
-          canCascade={canCascade}
         />
       )}
     </div>
@@ -749,13 +746,14 @@ export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = 
             onSnapToOnset={onSnapToOnset}
           onCommitTimes={(patch) => {
             let next = stampTimes(lines, i, patch)
-            // "Shift later lines too": propagate the same start offset to every
-            // following line (one-action fix when a whole section drifted).
-            if (patch.shiftRestBy) next = shiftLinesFrom(next, i + 1, patch.shiftRestBy)
+            // Correcting a line's start carries the same fix onto the lines that
+            // drifted with it, stopping at the first already-confident line — so
+            // correctly-aligned lines are never disturbed (uses the align quality).
+            const delta = Math.round((patch.start - lines[i].startTime) * 10) / 10
+            next = autoCorrectFollowing(next, i, delta, lineAlignmentQuality)
             applyChange(next)
           }}
           onClosePopover={closePopoverAfterCommit}
-          canCascade={i < lines.length - 1}
           autoEnd={lines[i + 1]?.startTime ?? Infinity}
           alignmentQuality={lineAlignmentQuality?.[i]}
           showAlignmentQuality={showAlignmentQuality}

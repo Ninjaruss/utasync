@@ -5,22 +5,20 @@ interface Props {
   line: TimedLine
   /** Where an auto end lands right now (next line's start), for the End display. */
   autoEnd: number
-  /** Live current playback time — read only by the End "set here" helper. */
+  /** Live current playback time — read only by the End "set to playhead" helper. */
   playhead: () => number
   /** Whether audio is currently playing (the looped preview around this line). */
   isPlaying: boolean
   /** Toggle the looped preview playback. */
   onTogglePlay: () => void
-  onCommit: (patch: { start: number; end: number | null; shiftRestBy?: number }) => void
+  onCommit: (patch: { start: number; end: number | null }) => void
   onClose: () => void
-  /** Move the looped preview to `center` (seconds) — keeps the audio around the
-   * draft after a coarse move or a snap so the user hears the new position. */
+  /** Move the looped preview to `center` (seconds) after a coarse move or a snap,
+   * so the user hears the new position. */
   onSeekPreview?: (center: number) => void
   /** Acoustically detect the nearest sung onset to `near` (seconds); resolves null
-   * when there's no audio or no clear onset. Undefined when snapping isn't available. */
+   * when there's no audio or no clear onset. Undefined when unavailable. */
   onSnapToOnset?: (near: number) => Promise<number | null>
-  /** A following line exists → the "shift later lines" option is offered. */
-  canCascade?: boolean
 }
 
 function fmt(t: number): string {
@@ -33,22 +31,23 @@ function fmt(t: number): string {
 
 const round1 = (t: number) => Math.round(t * 10) / 10
 
-const stepBtn =
-  'min-h-12 flex-1 rounded-lg border border-cinnabar-800 bg-white/[0.03] text-white/80 text-sm font-medium touch-manipulation hover:border-cinnabar-accent/50 hover:text-white transition-[color,border-color,background-color,transform] duration-150 ease-out active:scale-[0.96]'
+const bigStep =
+  'min-h-12 flex-1 rounded-lg border border-cinnabar-800 bg-white/[0.03] text-white text-sm font-medium touch-manipulation hover:border-cinnabar-accent/50 transition-[color,border-color,background-color,transform] duration-150 ease-out active:scale-[0.96]'
+const smallStep =
+  'min-h-10 flex-1 rounded-lg border border-cinnabar-800 text-white/60 text-xs tabular-nums touch-manipulation hover:border-cinnabar-accent/50 hover:text-white transition-[color,border-color,transform] duration-150 ease-out active:scale-[0.96]'
 
 /**
- * Line-timing editor: judge-and-nudge, not tap-to-a-moment. The audio loops
- * around the line so the user can hear whether it lit up too early or too late,
- * then taps "Earlier"/"Later" to move it (0.1s; coarser steps in Advanced). A
- * one-tap "Snap to vocal" jumps the start to the nearest acoustic onset. No scrub
- * slider, no reaction-timing. End + "shift later lines" live behind Advanced.
+ * Line-timing editor: judge-and-nudge, everything on one surface (no hidden menu).
+ * The line loops so the user can hear whether it lit up early or late, then nudges
+ * Earlier/Later (0.1s and 1s). A one-tap "Snap to vocal" jumps the start to the
+ * nearest acoustic onset (auto on open). Fixing a line auto-corrects the mistimed
+ * lines after it (handled by the editor, using the alignment's quality) — no
+ * blunt "shift everything" toggle.
  */
-export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onTogglePlay, onCommit, onClose, onSeekPreview, onSnapToOnset, canCascade = false }: Props) {
+export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onTogglePlay, onCommit, onClose, onSeekPreview, onSnapToOnset }: Props) {
   const hasExplicitEnd = line.endTime > line.startTime
   const [draftStart, setDraftStart] = useState(line.startTime)
   const [draftEnd, setDraftEnd] = useState<number | null>(hasExplicitEnd ? line.endTime : null)
-  const [advanced, setAdvanced] = useState(false)
-  const [cascade, setCascade] = useState(false)
   const [snapState, setSnapState] = useState<'idle' | 'finding' | 'snapped' | 'none'>('idle')
 
   const autoEndTarget = Number.isFinite(autoEnd) ? autoEnd : draftStart + 3
@@ -90,12 +89,11 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const startDelta = round1(draftStart - line.startTime)
   const lineLabel = (line.original || line.translation || '').trim()
 
   return (
     <div
-      className="absolute z-20 mt-1 left-0 right-0 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-2.5 shadow-lg shadow-black/40"
+      className="absolute z-20 mt-1 left-0 right-0 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-2 shadow-lg shadow-black/40"
       onClick={(e) => e.stopPropagation()}
     >
       {lineLabel && <p className="text-xs text-white/40 truncate">{lineLabel}</p>}
@@ -118,11 +116,17 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
             <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="translate-x-[1px]"><path d="M5 3.5v9l7-4.5-7-4.5Z" /></svg>
           )}
         </button>
-        <button type="button" onClick={() => nudge(-0.1)} className={stepBtn}>◀ Earlier</button>
-        <button type="button" onClick={() => nudge(0.1)} className={stepBtn}>Later ▶</button>
+        <button type="button" onClick={() => nudge(-0.1)} aria-label="Earlier by 0.1 seconds" className={bigStep}>◀ Earlier</button>
+        <button type="button" onClick={() => nudge(0.1)} aria-label="Later by 0.1 seconds" className={bigStep}>Later ▶</button>
       </div>
+
+      <div className="flex items-stretch gap-2">
+        <button type="button" onClick={() => jump(-1)} aria-label="Earlier by 1 second" className={smallStep}>◀ 1 sec</button>
+        <button type="button" onClick={() => jump(1)} aria-label="Later by 1 second" className={smallStep}>1 sec ▶</button>
+      </div>
+
       <p className="text-[11px] text-white/45 text-center text-pretty">
-        The line loops — nudge until the highlight matches the singing. Earlier = comes on sooner.
+        The line loops — nudge until the highlight matches the singing. Fixing it also corrects the mistimed lines after it.
       </p>
 
       {onSnapToOnset && (
@@ -130,67 +134,31 @@ export function TimestampPopover({ line, autoEnd, playhead, isPlaying, onToggleP
           type="button"
           onClick={() => snap(draftStart)}
           disabled={snapState === 'finding'}
-          className="w-full min-h-9 rounded-lg border border-dashed border-cinnabar-800 text-white/60 text-xs touch-manipulation hover:border-cinnabar-accent/50 hover:text-white disabled:opacity-60 transition-[color,border-color] duration-150"
+          className="w-full min-h-10 rounded-lg border border-dashed border-cinnabar-accent/50 text-cinnabar-accent text-xs font-medium touch-manipulation hover:bg-cinnabar-accent/10 disabled:opacity-60 transition-[color,background-color] duration-150"
         >
           {snapState === 'finding' ? 'Finding vocal onset…'
-            : snapState === 'snapped' ? 'Snapped to vocal onset ✓ — tap to redo'
+            : snapState === 'snapped' ? '⌖ Snapped to vocal onset — tap to redo'
             : snapState === 'none' ? 'No clear onset here — nudge manually'
-            : 'Snap to vocal onset'}
+            : '⌖ Snap to vocal onset'}
         </button>
       )}
 
-      <button
-        type="button"
-        onClick={() => setAdvanced((v) => !v)}
-        className="w-full min-h-9 text-xs text-white/50 hover:text-white/80 touch-manipulation transition-colors"
-        aria-expanded={advanced}
-      >
-        {advanced ? 'Hide advanced ▴' : 'Advanced ▾'}
-      </button>
-
-      {advanced && (
-        <div className="space-y-2 rounded-lg bg-cinnabar-950/60 p-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-white/60 text-pretty">Bigger steps</span>
-            <div className="flex gap-1.5">
-              <button type="button" onClick={() => jump(-1)} aria-label="Earlier by 1 second" className="px-2.5 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] tabular-nums touch-manipulation">◀ 1s</button>
-              <button type="button" onClick={() => jump(1)} aria-label="Later by 1 second" className="px-2.5 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] tabular-nums touch-manipulation">1s ▶</button>
-              <button type="button" onClick={() => jump(-5)} aria-label="Earlier by 5 seconds" className="px-2.5 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] tabular-nums touch-manipulation">◀ 5s</button>
-              <button type="button" onClick={() => jump(5)} aria-label="Later by 5 seconds" className="px-2.5 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] tabular-nums touch-manipulation">5s ▶</button>
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-white/60">End</span>
-            <span className="tabular-nums text-white/80">{draftEnd === null ? `auto (${fmt(autoEndTarget)})` : fmt(draftEnd)}</span>
-            <div className="flex gap-1.5">
-              <button type="button" onClick={setEndHere} className="px-2 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] touch-manipulation">Set to playhead</button>
-              {draftEnd !== null && (
-                <button type="button" onClick={() => setDraftEnd(null)} className="px-2 min-h-9 rounded-md bg-cinnabar-900 text-white/60 text-[11px] touch-manipulation" aria-label="Clear end — follow the next line">Auto</button>
-              )}
-            </div>
-          </div>
-          {canCascade && (
-            <label className="flex items-center gap-2 min-h-9 text-xs text-white/70 touch-manipulation cursor-pointer">
-              <input type="checkbox" checked={cascade} onChange={(e) => setCascade(e.target.checked)} className="accent-cinnabar-accent w-4 h-4 shrink-0" />
-              <span className="text-pretty">
-                Shift later lines by the same amount
-                {cascade && startDelta !== 0 && (
-                  <span className="text-white/40 tabular-nums"> ({startDelta > 0 ? '+' : '−'}{Math.abs(startDelta)}s)</span>
-                )}
-              </span>
-            </label>
+      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+        <span className="text-white/50">End</span>
+        <span className="tabular-nums text-white/80 flex-1 text-center">{draftEnd === null ? `auto (${fmt(autoEndTarget)})` : fmt(draftEnd)}</span>
+        <div className="flex gap-1.5">
+          <button type="button" onClick={setEndHere} className="px-2 min-h-9 rounded-md border border-cinnabar-800 text-white/70 text-[11px] touch-manipulation">Set to playhead</button>
+          {draftEnd !== null && (
+            <button type="button" onClick={() => setDraftEnd(null)} className="px-2 min-h-9 rounded-md bg-cinnabar-950 text-white/60 text-[11px] touch-manipulation" aria-label="Clear end — follow the next line">Auto</button>
           )}
         </div>
-      )}
+      </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 pt-0.5">
         <button type="button" onClick={onClose} className="min-h-11 px-4 rounded-lg text-white/50 text-xs touch-manipulation hover:text-white/80 transition-colors">Cancel</button>
         <button
           type="button"
-          onClick={() => {
-            onCommit({ start: draftStart, end: draftEnd, shiftRestBy: cascade ? startDelta : undefined })
-            onClose()
-          }}
+          onClick={() => { onCommit({ start: draftStart, end: draftEnd }); onClose() }}
           className="min-h-11 flex-1 rounded-lg bg-cinnabar-accent text-cinnabar-950 text-sm font-semibold touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
         >
           Done

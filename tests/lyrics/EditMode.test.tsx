@@ -32,22 +32,21 @@ describe('EditMode', () => {
     const { onChangeLines } = renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
     expect(onChangeLines).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: /later/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /later by 0.1/i })).toBeTruthy()
   })
 
   it('nudging Later stamps a later start', () => {
     const { onChangeLines } = renderEditMode()
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    fireEvent.click(screen.getByRole('button', { name: /later/i })) // line 2 start 0 → 0.1
+    fireEvent.click(screen.getByRole('button', { name: /later by 0.1/i })) // line 2 start 0 → 0.1
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
     expect(next[1].startTime).toBe(0.1)
   })
 
-  it('committing an end via Advanced stamps endTime', () => {
+  it('committing an end from the inline End control stamps endTime', () => {
     const { onChangeLines } = renderEditMode() // harness playhead = 9
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
     fireEvent.click(screen.getByText('Set to playhead'))
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
@@ -59,13 +58,13 @@ describe('EditMode', () => {
     const onStopLinePreview = vi.fn()
     const { onChangeLines } = renderEditMode({ seek, onStartLinePreview: vi.fn(), onStopLinePreview, playhead: () => 4 })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
-    expect(screen.getByRole('button', { name: /later/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /later by 0.1/i })).toBeTruthy()
     const list = screen.getByLabelText('Lyric lines')
     fireEvent.click(list)
     expect(onChangeLines).not.toHaveBeenCalled()
     expect(onStopLinePreview).toHaveBeenCalled()
     expect(seek).toHaveBeenLastCalledWith(4)
-    expect(screen.queryByRole('button', { name: /later/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /later by 0.1/i })).toBeNull()
   })
 
   it('tapping another lyric cancels the open timing editor', () => {
@@ -75,7 +74,7 @@ describe('EditMode', () => {
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 2/i }))
     fireEvent.click(screen.getByText('a'))
     expect(onStopLinePreview).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: /later/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /later by 0.1/i })).toBeNull()
     expect(screen.getByLabelText('Original text')).toBeTruthy()
   })
 
@@ -346,22 +345,26 @@ describe('EditMode', () => {
     expect(onChangeLines).toHaveBeenCalledTimes(1) // no editor-level undo fired
   })
 
-  it('the Advanced cascade shifts every following line by the same offset', () => {
-    const three: TimedLine[] = [
+  it('correcting a line auto-corrects the drifted lines after it (stops at confident lines)', () => {
+    const four: TimedLine[] = [
       { startTime: 0, endTime: 2, original: 'a', translation: '' },
       { startTime: 5, endTime: 7, original: 'b', translation: '' },
       { startTime: 10, endTime: 12, original: 'c', translation: '' },
+      { startTime: 15, endTime: 17, original: 'd', translation: '' },
     ]
-    const { onChangeLines } = renderEditMode({ lines: three })
+    // Line 1 corrected; lines 2 & 3 drifted with it, line 4 is confident.
+    const { onChangeLines } = renderEditMode({
+      lines: four,
+      lineAlignmentQuality: ['needs_review', 'needs_review', 'needs_review', 'good'],
+    })
     fireEvent.click(screen.getByRole('button', { name: /edit timestamp for line 1/i }))
-    fireEvent.click(screen.getByRole('button', { name: /later/i })) // start 0 → 0.1
-    fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
-    fireEvent.click(screen.getByRole('checkbox', { name: /shift later lines/i }))
+    fireEvent.click(screen.getByRole('button', { name: /later by 0.1/i })) // line 1 start 0 → 0.1
     fireEvent.click(screen.getByText('Done'))
     const next = onChangeLines.mock.calls[0][0] as TimedLine[]
-    expect(next[0].startTime).toBe(0.1)
-    expect(next[1].startTime).toBe(5.1)
-    expect(next[2].startTime).toBe(10.1)
+    expect(next[0].startTime).toBe(0.1) // corrected line
+    expect(next[1].startTime).toBe(5.1) // drifted → auto-corrected
+    expect(next[2].startTime).toBe(10.1) // drifted → auto-corrected
+    expect(next[3].startTime).toBe(15) // confident → left alone
   })
 
   it('undo/redo buttons are disabled when there is nothing to undo/redo', () => {
