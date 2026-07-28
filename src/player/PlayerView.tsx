@@ -53,7 +53,7 @@ import { buildAlignJobs } from '../lyrics/lineAligner'
 import { reconcileLinesReadingsAsync, reconcileLineReadingsAsync } from '../ai-pipeline/readingReconciler'
 import { fixAdjacentTranslationOrder } from '../ai-pipeline/translationOrder'
 import { LoadingOverlay } from '../core/ui/LoadingOverlay'
-import { linePlaybackStart } from '../lyrics/lineTiming'
+import { linePlaybackStart, lineLoopWindow } from '../lyrics/lineTiming'
 import { abPairError, abLoopPatchFromLineTap, isValidABPair } from './abLoopUtils'
 import { exportAbLoopClip, exportAbLoopPlaylistClip, abLoopHasTimedLyrics, abLoopPlaylistHasTimedLyrics, getValidPlaylistExportSegments, lyricHintForAbLoop } from './abLoopExport'
 import { createPlaylistEntry, shouldAdvancePlaylistAfterCycle, wrapPlaylistIndex } from './abLoopPlaylist'
@@ -759,11 +759,13 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
   // the A/B-loop engine; saves and restores the user's own loop so opening the
   // editor doesn't clobber it.
   const savedAbLoopRef = useRef<{ a: number | null; b: number | null } | null>(null)
-  const startLinePreview = (center: number) => {
+  const startLinePreview = (start: number, end: number) => {
     const cur = usePlayerStore.getState().abLoop
     savedAbLoopRef.current = { a: cur.a, b: cur.b }
-    const a = Math.max(0, center - 2)
-    setABLoop({ a, b: center + 3 })
+    // Scale the loop to the line and clamp to the song bounds (never past the end,
+    // or the A/B controller can't wrap).
+    const { a, b } = lineLoopWindow(start, end, usePlayerStore.getState().duration)
+    setABLoop({ a, b })
     seek(a)
     if (isYouTube) ytRef.current?.play()
     else engine.play()

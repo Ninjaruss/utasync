@@ -28,9 +28,9 @@ interface Props {
   isPlaying?: boolean
   /** Toggle playback (used by the timing editor's play/pause). */
   onTogglePlay?: () => void
-  /** Start a looped preview around `center` (seconds) for the play-and-tap timing
-   * editor; the player sets an A/B window and plays. */
-  onStartLinePreview?: (center: number) => void
+  /** Start a looped preview around a line (start/end seconds) for the play-and-tap
+   * timing editor; the player scales an A/B window to the line and plays. */
+  onStartLinePreview?: (start: number, end: number) => void
   /** Stop the looped preview and restore the prior A/B loop. */
   onStopLinePreview?: () => void
   /** Whether this song has a local audio file the app can decode (AI align, export). YouTube streaming alone does not count. */
@@ -448,7 +448,7 @@ export function EditMode({ lines, playhead, playheadPosition, seek, isPlaying = 
     setOpenPopover(i)
     // Loop the audio around this line so the user can tap "Set to here" the moment
     // they hear it start (and retry). Falls back gracefully if there's no audio.
-    onStartLinePreview?.(lines[i].startTime)
+    onStartLinePreview?.(lines[i].startTime, lines[i].endTime)
   }
 
   const startEdit = (i: number) => {

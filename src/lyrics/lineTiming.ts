@@ -30,6 +30,34 @@ export function lineIndexAtPlayhead(lines: TimedLine[], t: number, lead = VOCAL_
   return -1
 }
 
+/**
+ * A/B-loop window for the play-and-tap timing editor. A fixed lead-in before the
+ * line lets the user anticipate the onset; the tail scales with the line's own
+ * length (clamped to [minTail, maxTail]) so long lines get a longer window and
+ * short lines a tight one for fast retry. Both ends are clamped to [0, duration]
+ * so the window can never run past the song end — otherwise the A/B controller,
+ * which wraps only when the playhead crosses `b`, would never loop. `duration <= 0`
+ * (unknown) leaves the tail unclamped. Always returns `b > a`.
+ */
+export function lineLoopWindow(
+  start: number,
+  end: number,
+  duration: number,
+  opts?: { lead?: number; minTail?: number; maxTail?: number },
+): { a: number; b: number } {
+  const lead = opts?.lead ?? 2
+  const minTail = opts?.minTail ?? 2
+  const maxTail = opts?.maxTail ?? 4
+  const lineDur = Number.isFinite(end) && end > start ? end - start : 0
+  const tail = Math.min(maxTail, Math.max(minTail, lineDur))
+  const a = Math.max(0, start - lead)
+  let b = start + tail
+  const hasDuration = Number.isFinite(duration) && duration > 0
+  if (hasDuration) b = Math.min(b, duration)
+  if (b - a < 1) b = hasDuration ? Math.min(duration, a + 1) : a + 1
+  return { a, b }
+}
+
 /** True when a lyric line overlaps the [a, b) loop window. */
 export function lineOverlapsABLoop(
   line: TimedLine,
