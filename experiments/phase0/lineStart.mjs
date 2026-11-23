@@ -3,7 +3,7 @@
  *
  * Gate: experiments/phase0/spikes/2026-11-23-arm-c-line-start-readout.md
  *
- * Arm C reads a line's start off its FIRST token, which ledger L51 measured as the single least
+ * Arm C reads a line's start off its FIRST token, which ledger L54 measured as the single least
  * reliable token in the line: CTC may emit it many seconds early, inside the previous line's
  * audio, at almost no cost to the path. Every later token of the same line was correct.
  *
@@ -14,7 +14,7 @@
  */
 
 /**
- * Measured on canonical medleys 01-06 only, then frozen. See the spike document; ledger L52
+ * Measured on canonical medleys 01-06 only, then frozen. See the spike document; ledger L55
  * records what was measured.
  *
  * The first values I guessed (K 5, ABS_MIN 0.75 s) fixed the one latch on development and broke
@@ -56,7 +56,7 @@ export function lineStart(times, { k = K, absMin = ABS_MIN, ratio = RATIO } = {}
   for (let i = 0; i + 1 < times.length; i++) gaps.push(times[i + 1] - times[i])
 
   // The largest gap among the leading tokens. Searching the LARGEST rather than the first is the
-  // correction L51 recorded: medley-05 latched two tokens early together, so the token-1-to-2 gap
+  // correction L54 recorded: medley-05 latched two tokens early together, so the token-1-to-2 gap
   // read a perfectly ordinary 0.12 s and only the token-2-to-3 gap showed the 5.8 s jump.
   const limit = Math.min(k, gaps.length)
   let j = -1

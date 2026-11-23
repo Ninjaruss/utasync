@@ -1,10 +1,10 @@
 # Spike 2026-11-23b: arm C's line-start read-out
 
 **Pre-registered before the first run.** Time box: one day. Follows the arm C spike
-(`2026-11-23-arm-c-ctc-forced-alignment.md`, ledger L51), which **failed** its gate. That
+(`2026-11-23-arm-c-ctc-forced-alignment.md`, ledger L54), which **failed** its gate. That
 failure stands; this is a separate variant with its own gate, not a re-score of that one.
 
-## Observation (L51)
+## Observation (L54)
 
 Arm C reached p50 0.056 s over 64 evaluation lines but p90 4.691 s, against a 2.5 s bar. The
 tail is not a cascade. Every failing line sits between neighbours accurate to 0.0–0.1 s, and
@@ -56,7 +56,7 @@ difference.
 
 ## Material, and what is and is not fresh about it
 
-L51 recorded that **medleys 07–17 are contaminated for this fix**: diagnosing the failure meant
+L54 recorded that **medleys 07–17 are contaminated for this fix**: diagnosing the failure meant
 looking at those seven failing lines. They are not used here.
 
 The gate is scored on medleys built at a different grouping, never aligned by arm C:
@@ -107,7 +107,7 @@ shippable: the model still states no licence.
   a free confidence signal and its precision matters for the app, but it is not what is being
   gated here.
 - Whether the **late** failure mode persists. `medley-05` line 4 was 2.00 s late with no
-  leading-gap signature (L51). This variant cannot fix it and is not expected to.
+  leading-gap signature (L54). This variant cannot fix it and is not expected to.
 - The baseline's own numbers on the fresh material, since the gate's clause 1 is an absolute
   bar and the paired improvement is the more informative figure.
 
@@ -132,7 +132,7 @@ Frozen at commit `850ed2e` (`K` 3, `ABS_MIN` 3.0 s, `RATIO` 4). Fresh material s
 
 **Clause 1 did not discriminate.** The baseline's p90 on this material is already 0.857 s,
 comfortably under the 2.5 s bar, so clause 1 would have passed the *unmodified* arm C too. I
-calibrated 2.5 s against the canonical evaluation split's p90 of 4.691 s (L51) without
+calibrated 2.5 s against the canonical evaluation split's p90 of 4.691 s (L54) without
 noticing that `--per 4` puts four lines in a medley instead of six: six bad lines out of 100
 is the 94th percentile, so a p90 cannot see them at all. The clause was aimed at a statistic
 this material does not expose.
@@ -186,11 +186,11 @@ the latch was detectable from the token times alone, and these are not.
 
 ### What this does not change
 
-- **Arm C's own gate stays failed** (L51). This variant was not scored on medleys 07–17 and
+- **Arm C's own gate stays failed** (L54). This variant was not scored on medleys 07–17 and
   cannot re-pass it.
 - **Nothing ships.** The model states no licence; MMS is CC-BY-NC. Unchanged.
 - **The material is a re-roll, not an independent corpus.** Same 100 PJS recordings, new
   arrangement. The honest next test is a different Japanese singing corpus, or `--bed` with
   openly licensed backing audio.
-- `medley-05`'s **late** failure (L51) is untouched, as predicted. No late-mode failure appears
+- `medley-05`'s **late** failure (L54) is untouched, as predicted. No late-mode failure appears
   in this material's variant results, but nothing here addresses that mode.
