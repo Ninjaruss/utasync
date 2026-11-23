@@ -9,7 +9,7 @@ Decides the Android alignment engine (ADR-0003). Built on the hash-locked
 | --- | --- | --- |
 | A | Current PWA pipeline, live (`npm run benchmark:sync`, real browser) | runs exist for going-my-way, guitar, veil, will |
 | B | Catalogue LRC as-is (prior of D@lrc) | 5 songs (legacy LRCs) |
-| C | MMS CTC forced aligner, windowed, `<star>` skip token — **ceiling only** (CC-BY-NC) | **not run**: model not cached and huggingface.co unreachable from the agent environments |
+| C | CTC forced alignment over the known lyrics (`armC.mjs`) — **ceiling only** (no shippable licence) | **run 2026-11-23: FAILED its gate** on the tail (p90 4.69 s vs 2.5 s) with p50 0.056 s. Ledger L51, spike `spikes/2026-11-23-arm-c-ctc-forced-alignment.md` |
 | D | Whisper-small known-text alignment (cross-attention DTW) in windows around a prior | `knownTextAlign.mjs` |
 
 D forces the decoder through `[sot, ja, transcribe, notimestamps, prev line, line, next line]`
@@ -103,7 +103,13 @@ diagnostics in section 3 show whether D is anchored to the audio; they cannot pa
    `human-onsets` kind. Its sheet is 18 lines, below the gate's per-song minimum, so **both**
    gate songs still have to be found and marked.
 2. More songs with catalogue LRC priors (target 20, with ≥5 held out).
-3. Arm C, if the MMS model can be fetched once on a machine with network access.
+3. ~~Arm C, if the MMS model can be fetched once on a machine with network access.~~ **Done
+   2026-11-23 — FAILED its gate** (L51). Ran on an ONNX hiragana CTC model, not MMS, so no torch
+   dependency was needed; huggingface.co is reachable from this environment after all. p50 0.056 s
+   (arm A: 3.69 s) but p90 4.69 s against a 2.5 s bar, from one or two leading tokens per failing
+   line latching early into the preceding silence. The follow-up is a line-start read-out with its
+   own pre-registered gate, and it **may not be scored on medleys 07–17**: diagnosing the failure
+   looked at those lines, so they are contaminated for this fix.
 
 ## PJS medleys (truth without a listening pass)
 
