@@ -282,7 +282,7 @@ export async function alignSong(song, { log = () => {} } = {}) {
 
 /**
  * Both read-outs of one alignment. `start` stays the baseline (the first token, which is what arm
- * C measured in L54) and `variant` is the gap-anchored one, so the two are paired by construction:
+ * C measured in L60) and `variant` is the gap-anchored one, so the two are paired by construction:
  * same audio, same posterior, same Viterbi path, differing only in which token the start is read
  * from. Nothing else can account for a difference between them.
  */

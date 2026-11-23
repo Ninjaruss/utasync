@@ -1575,7 +1575,19 @@ nothing rather than an arbitrary row.
   8 MiB ranged requests and verified byte-exact against the server's `content-length` plus
   `unzip -t` before use.
 
-### L54 — arm C (CTC forced alignment over the known lyrics) FAILS its gate on the tail, with p50 0.056 s (MEASURED)
+<!--
+L56-L59 are intentionally unused. This file is a single append-only list and two branches were
+writing to it at once: the alignment work here, and the Android understanding plan on
+feat/android-understanding. Sequential ids collided twice -- these entries were L51/L52, then
+L54/L55, and each time the other branch's next task took the number first. They are parked at L60
+so the plan-5 branch can finish appending (it is at L54) without a third collision. The gap is
+deliberate; no entry is missing.
+
+If this happens again, the fix is a convention rather than another renumber: assign ledger ids
+when a branch merges, not when the measurement is written.
+-->
+
+### L60 — arm C (CTC forced alignment over the known lyrics) FAILS its gate on the tail, with p50 0.056 s (MEASURED)
 
 - **What:** the first run of phase 0 arm C, which `experiments/phase0/README.md` had listed as
   `not run` since the corpus was built. Gate and the split it froze were pre-registered before the
@@ -1621,10 +1633,10 @@ nothing rather than an arbitrary row.
   `--split evaluation`. Needs `.cache/pjs` built per the phase 0 README and network for the model
   on first run. Prints line indices, times and kana lengths only, never lyric text.
 
-### L55 — a gap-anchored line-start read-out removes arm C's whole tail: worst 12.19 s → 1.59 s, 6 lines fixed, 0 harmed (MEASURED)
+### L61 — a gap-anchored line-start read-out removes arm C's whole tail: worst 12.19 s → 1.59 s, 6 lines fixed, 0 harmed (MEASURED)
 
-- **What:** the follow-up to L54's failure. Arm C read a line's start off its FIRST token, which
-  L54 measured as the least reliable token in the line. The variant instead discards leading tokens
+- **What:** the follow-up to L60's failure. Arm C read a line's start off its FIRST token, which
+  L60 measured as the least reliable token in the line. The variant instead discards leading tokens
   separated from the line's body by a gap far larger than the line's own token rate. It is a pure
   function of the times the aligner already returned — **no truth, no audio, no model** — in
   `experiments/phase0/lineStart.mjs`. Gate pre-registered before the first run in
@@ -1649,7 +1661,7 @@ nothing rather than an arbitrary row.
   checks in `lineStartChecks.mjs` that must NOT fire.
 - **A flaw in my own gate, recorded so the next one is better:** clause 1 (p90 ≤ 2.5 s) **did not
   discriminate**. The baseline's p90 on this material is 0.857 s, so the clause would have passed
-  unmodified arm C too. I calibrated 2.5 s against L54's evaluation p90 of 4.691 s without noticing
+  unmodified arm C too. I calibrated 2.5 s against L60's evaluation p90 of 4.691 s without noticing
   that `--per 4` puts four lines in a medley: 6 bad lines in 100 is the 94th percentile, invisible
   to a p90. Calibrate a gate against the material it will be scored on.
 - **A second design error, found on a synthetic edge case:** estimating the line's rate from ALL its
@@ -1664,7 +1676,7 @@ nothing rather than an arbitrary row.
   within 250 ms**, which meets the ≥85% clause exactly, but **3 unflagged lines over 1 s** where
   ADR-0003 asks for none (1.14 s, 1.10 s, 1.59 s). That is now the obstacle, and it is a different
   one: the latch was detectable from the token times alone; these are not.
-- **What it does NOT change:** arm C's own gate stays FAILED (L54) — this variant was not scored on
+- **What it does NOT change:** arm C's own gate stays FAILED (L60) — this variant was not scored on
   the contaminated medleys 07–17 and cannot re-pass it. Nothing ships: the model states no licence.
   The material is a re-roll of the same 100 PJS recordings, not an independent corpus.
 - **Also fixed, because this spike needed it:** `buildCorpus.mjs` gains `--ann-dir` and `--tag`.

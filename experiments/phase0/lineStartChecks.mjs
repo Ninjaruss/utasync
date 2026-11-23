@@ -1,6 +1,6 @@
 /**
  * Checks for the gap-anchored line-start read-out, on token sequences taken from the real
- * failures ledger L54 recorded and on cases constructed to break it.
+ * failures ledger L60 recorded and on cases constructed to break it.
  *
  * Run: node experiments/phase0/lineStartChecks.mjs
  */
@@ -23,7 +23,7 @@ const near = (got, want, tol, what) => {
 // A line sung at ~0.3 s per token, starting at `t0`.
 const body = (t0, n = 12, step = 0.3) => Array.from({ length: n }, (_, i) => Number((t0 + i * step).toFixed(3)))
 
-console.log('lineStart — the five real failures from L54')
+console.log('lineStart — the five real failures from L60')
 
 // Each case below is the measured token sequence of a line arm C got wrong, with its true onset.
 // The read-out must recover the truth from the times alone.

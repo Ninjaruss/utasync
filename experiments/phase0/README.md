@@ -9,7 +9,7 @@ Decides the Android alignment engine (ADR-0003). Built on the hash-locked
 | --- | --- | --- |
 | A | Current PWA pipeline, live (`npm run benchmark:sync`, real browser) | runs exist for going-my-way, guitar, veil, will |
 | B | Catalogue LRC as-is (prior of D@lrc) | 5 songs (legacy LRCs) |
-| C | CTC forced alignment over the known lyrics (`armC.mjs`) — **ceiling only** (no shippable licence) | **run 2026-11-23: FAILED its gate** on the tail (p90 4.69 s vs 2.5 s) with p50 0.056 s (L54). Its line-start read-out was then fixed and PASSED its own gate: worst 12.19 s → 1.59 s, 85/100 within 250 ms (L55). Arm C's gate stays failed. Spikes `spikes/2026-11-23-arm-c-*.md` |
+| C | CTC forced alignment over the known lyrics (`armC.mjs`) — **ceiling only** (no shippable licence) | **run 2026-11-23: FAILED its gate** on the tail (p90 4.69 s vs 2.5 s) with p50 0.056 s (L60). Its line-start read-out was then fixed and PASSED its own gate: worst 12.19 s → 1.59 s, 85/100 within 250 ms (L61). Arm C's gate stays failed. Spikes `spikes/2026-11-23-arm-c-*.md` |
 | D | Whisper-small known-text alignment (cross-attention DTW) in windows around a prior | `knownTextAlign.mjs` |
 
 D forces the decoder through `[sot, ja, transcribe, notimestamps, prev line, line, next line]`
@@ -104,7 +104,7 @@ diagnostics in section 3 show whether D is anchored to the audio; they cannot pa
    gate songs still have to be found and marked.
 2. More songs with catalogue LRC priors (target 20, with ≥5 held out).
 3. ~~Arm C, if the MMS model can be fetched once on a machine with network access.~~ **Done
-   2026-11-23 — FAILED its gate** (L54). Ran on an ONNX hiragana CTC model, not MMS, so no torch
+   2026-11-23 — FAILED its gate** (L60). Ran on an ONNX hiragana CTC model, not MMS, so no torch
    dependency was needed; huggingface.co is reachable from this environment after all. p50 0.056 s
    (arm A: 3.69 s) but p90 4.69 s against a 2.5 s bar, from one or two leading tokens per failing
    line latching early into the preceding silence. The follow-up is a line-start read-out with its
