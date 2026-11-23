@@ -126,6 +126,96 @@ not require a ledger line for each. If any of them ever gates shipped behaviour,
 - Not the ADR-0003 gate, which needs blind human onsets on two real accompanied songs and
   asks for 250 ms. Neither gate song exists yet.
 
-## Result
+## Result (2026-11-23): **FAIL** — clause 2 not met
 
-_(to be written after the run, pass or fail)_
+Scored once, with everything frozen at commit `afc620c`.
+
+| Split | Lines | p50 | p90 | worst | mean | ≤250 ms | missing |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| development (01–06) | 36 | 0.100 s | 1.012 s | 5.815 s | 0.405 s | 26/36 (72%) | 0 |
+| **evaluation (07–17)** | **64** | **0.056 s** | **4.691 s** | **12.861 s** | 1.017 s | **54/64 (84%)** | **0** |
+
+| Clause | Bar | Evaluation | |
+| --- | --- | --- | --- |
+| 1 | p50 ≤ 1.0 s | 0.056 s | MET, by 18× |
+| 2 | p90 ≤ 2.5 s | **4.691 s** | **NOT MET** |
+| 3 | beats best arm's p90, paired | not established | NOT MET |
+| 4 | no missing predictions | 0 | MET |
+
+**The gate fails.** Clause 2 was written precisely to stop a good p50 from carrying a broken
+tail, and it did its job.
+
+Clause 3 was not *evaluated*: no arm A run exists over these eleven songs, so there is no
+paired comparison to make. L48's arm A numbers cover four songs. On the one song in both
+(`pjs-medley-17`) arm A's worst was 4.31 s against arm C's 8.73 s, so arm C is not better on
+the tail there either, while its p50 is 0.056 s against arm A's 3.69 s. Reported as not
+established rather than as a pass or a failure on evidence.
+
+### What the numbers say in spite of the failure
+
+p50 **0.056 s** against arm A's measured 3.69 s on this same material is a factor of ~66, and
+84% of lines inside 250 ms is within a point of what ADR-0003's product gate asks for. The
+hypothesis — that this project's error has been dominated by transcription, not timing — is
+**supported**. Arm C did not fail because it cannot time known text. It timed 57 of 64 lines
+to within a fifth of a second.
+
+### Why it failed, which is narrower than the number suggests
+
+**Not a cascade.** Every failing line sits between neighbours accurate to 0.0–0.1 s. The
+`tokenTimes` diagnostic (frames of a line's first six tokens; diagnostic only, never scored)
+shows the mechanism exactly: **one or two leading tokens latch early into the preceding
+silence, and every later token of the same line is correct.**
+
+| song | line | truth | first tokens | later tokens |
+| --- | --- | --- | --- | --- |
+| medley-14 | 1 | 22.50 | **13.50** | 22.92, 23.16, 23.48 … |
+| medley-17 | 1 | 30.93 | **22.20** | 31.82, 31.98, 32.16 … |
+| medley-11 | 1 | 35.09 | **22.28, 22.48** | 35.50, 36.92, 37.40 … |
+| medley-09 | 4 | 88.38 | **75.52, 76.08** | 89.10, 89.98, 90.28 … |
+| medley-05 | 2 | 29.57 | **23.76, 23.88** | 29.68, 29.94, 30.26 … |
+
+Six of the seven evaluation failures are **early**, by 5.5–12.9 s. Kana length does not
+distinguish a failing line from a good one (mean 46.9 vs 47.6). The aligner found every line;
+reading a line's start off its *first* token is the fragile step.
+
+### A detector exists, and my first guess at it is already refuted
+
+The signature is visible **without any truth**: a line's internal token spacing is ~0.3 s, so a
+multi-second gap *inside* its leading tokens is self-evidently wrong.
+
+My first formulation — the gap between token 1 and token 2 — is **wrong**, and the development
+split refutes it: `medley-05` line 2 reads `[23.76, 23.88, 29.68, …]`, two tokens latched
+early *together*, so that gap is a perfectly normal 0.12 s and the 5.8 s gap is between tokens
+2 and 3. A detector must take the largest gap among the leading few tokens, not the first one.
+Recorded because it is exactly the sort of plausible rule that would have passed a careless
+test and failed in use.
+
+**The signature does not cover everything.** `medley-05` line 4 is 2.00 s **late** with no
+leading-gap signature at all (`[72.50, 72.62, 72.82 …]` against a truth of 70.50). At least
+one other mechanism is present, and a read-out fix would not touch it.
+
+### Cost
+
+0.3–0.7× realtime on CPU (24–89 s for 70–136 s of audio), fp32, no GPU. Cheaper than the
+Whisper arms it beats.
+
+### What happens next, and what must not
+
+A read-out fix is the obvious follow-up and it is **not** a rescue of this gate. Three things
+constrain it:
+
+1. It needs its own pre-registered gate (rule 3). This one failed; it stays failed.
+2. **The evaluation split is now contaminated for this particular fix.** Diagnosing the
+   failure meant looking at eval lines, and I know which seven they are and why. A read-out
+   variant scored on medleys 07–17 would be tuned on its own test set, which rule 1 forbids.
+   It has to be validated on material untouched so far — `.cache/jamendo` (real accompanied
+   music, third-party hand-aligned, never scored by this arm) or medleys rebuilt at a
+   different `--per`.
+3. The licence problem is unchanged and is the real blocker on shipping anything here. This
+   model states no licence; MMS is CC-BY-NC. A result this good makes converting the
+   Apache-2.0 `facebook/wav2vec2-xlsr-53-espeak-cv-ft` to ONNX worth costing — which is a
+   torch dependency and an "ask first" under rule 5, not something this spike decides.
+
+PJS medleys remain synthetic: unrelated sentences separated by silence. That is *why* the
+leading-latch failure appears here at all — there is a lot of silence to latch into — and it
+is a reason to expect real J-pop to behave differently in both directions, not better.

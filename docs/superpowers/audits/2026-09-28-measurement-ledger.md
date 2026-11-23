@@ -1574,3 +1574,49 @@ nothing rather than an arbitrary row.
   fetches it. This environment truncates any single download at 10 MiB, so it was reassembled from
   8 MiB ranged requests and verified byte-exact against the server's `content-length` plus
   `unzip -t` before use.
+
+### L51 — arm C (CTC forced alignment over the known lyrics) FAILS its gate on the tail, with p50 0.056 s (MEASURED)
+
+- **What:** the first run of phase 0 arm C, which `experiments/phase0/README.md` had listed as
+  `not run` since the corpus was built. Gate and the split it froze were pre-registered before the
+  first run in `experiments/phase0/spikes/2026-11-23-arm-c-ctc-forced-alignment.md`; the arm was
+  frozen at commit `afc620c` and the evaluation split scored once.
+- **Verdict: FAIL.** Clause 2 (p90 ≤ 2.5 s) not met.
+
+  | Split | Lines | p50 | p90 | worst | ≤250 ms | missing |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | development (medleys 01–06) | 36 | 0.100 s | 1.012 s | 5.815 s | 26/36 | 0 |
+  | evaluation (medleys 07–17) | 64 | **0.056 s** | **4.691 s** | 12.861 s | **54/64 (84%)** | 0 |
+
+- **What it nonetheless establishes:** p50 0.056 s against arm A's 3.69 s on the same PJS material
+  (L48) is a factor of ~66, and 84% of lines within 250 ms is a point short of what ADR-0003's
+  product gate asks. ADR-0003's premise — that known-text alignment is the right frame — is
+  supported, and the corollary is that **this project's measured error has been dominated by
+  transcription, not timing**. Arm C never transcribes: it is given the words and only places them.
+- **Why it failed, and it is narrow:** not a cascade. Every failing line sits between neighbours
+  accurate to 0.0–0.1 s. One or two **leading tokens latch early into the preceding silence while
+  every later token of the same line is correct** — medley-14 line 1: truth 22.50, tokens
+  `[13.50, 22.92, 23.16, …]`; medley-11 line 1: truth 35.09, tokens `[22.28, 22.48, 35.50, …]`.
+  6 of 7 evaluation failures are early, by 5.5–12.9 s. Kana length does not separate failing lines
+  from good ones (46.9 vs 47.6 mean).
+- **A falsified guess of mine, recorded so it is not re-made:** I expected the detector to be "the
+  gap between token 1 and token 2 is large". The development split refutes it — medley-05 line 2
+  latched **two** tokens early together (`[23.76, 23.88, 29.68, …]`), so that gap is a normal
+  0.12 s. Any detector must use the largest gap among a line's leading tokens, not the first gap.
+- **Not every failure fits the signature:** medley-05 line 4 is 2.00 s *late* with no leading-gap
+  pattern (`[72.50, 72.62, 72.82, …]`, truth 70.50). A read-out fix would not address it.
+- **What it does NOT license:** nothing ships. The model (`juujika/wav2vec2-japanese-hiragana-onnx`)
+  **states no licence**, and MMS is CC-BY-NC, so arm C was and remains a ceiling, exactly as the
+  phase 0 README always described it. The only Apache-2.0 candidate
+  (`facebook/wav2vec2-xlsr-53-espeak-cv-ft`) is torch-only; converting it is a new dependency and
+  an "ask first" under CLAUDE.md rule 5.
+- **The evaluation split is now contaminated for a read-out fix.** Diagnosing the failure meant
+  looking at the seven failing eval lines. A variant tuned against them and scored on medleys
+  07–17 would be tuned on its own test set. A follow-up must use untouched material
+  (`.cache/jamendo`, or medleys rebuilt at a different `--per`).
+- **Also measured:** 0.3–0.7× realtime on CPU, fp32, no GPU — cheaper than the Whisper arms it
+  beats on p50.
+- **Reproduce:** `node experiments/phase0/armCChecks.mjs` (14 checks on posteriors whose answer is
+  known by construction), then `node experiments/phase0/armC.mjs --split development` and
+  `--split evaluation`. Needs `.cache/pjs` built per the phase 0 README and network for the model
+  on first run. Prints line indices, times and kana lengths only, never lyric text.

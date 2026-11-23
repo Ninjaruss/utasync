@@ -265,6 +265,16 @@ export async function alignSong(song, { log = () => {} } = {}) {
       textHash: line.textHash,
       kanaLength: line.kana.length,
       start: lineStartAt[k] === null ? null : (firstFrame[lineStartAt[k]] * STRIDE) / SAMPLE_RATE,
+      // Diagnostic only, never used to score: the times of this line's first few tokens. If a
+      // line's start is wrong but its later tokens are right, the aligner found the line and the
+      // READ-OUT picked the wrong frame; if they are all wrong together, the aligner lost the line.
+      // The two have different fixes, and nothing else in the output distinguishes them.
+      tokenTimes:
+        lineStartAt[k] === null
+          ? null
+          : Array.from({ length: Math.min(6, (lineStartAt[k + 1] ?? tokens.length) - lineStartAt[k]) }, (_, j) =>
+              Number((((firstFrame[lineStartAt[k] + j] ?? -1) * STRIDE) / SAMPLE_RATE).toFixed(3)),
+            ),
     })),
   }
 }
