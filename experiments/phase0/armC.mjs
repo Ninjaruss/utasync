@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { hashLyricLine } from '../../scripts/lib/lyricHash.mjs'
+import { lineStart as gapAnchoredStart, K, ABS_MIN, RATIO } from './lineStart.mjs'
 
 const MODEL = 'juujika/wav2vec2-japanese-hiragana-onnx'
 
@@ -265,23 +266,39 @@ export async function alignSong(song, { log = () => {} } = {}) {
       textHash: line.textHash,
       kanaLength: line.kana.length,
       start: lineStartAt[k] === null ? null : (firstFrame[lineStartAt[k]] * STRIDE) / SAMPLE_RATE,
-      // Diagnostic only, never used to score: the times of this line's first few tokens. If a
-      // line's start is wrong but its later tokens are right, the aligner found the line and the
-      // READ-OUT picked the wrong frame; if they are all wrong together, the aligner lost the line.
-      // The two have different fixes, and nothing else in the output distinguishes them.
+      // Every token's time, which is what the read-out needs: a line's internal spacing is the
+      // scale against which a leading gap is judged. Also the diagnostic that told arm C's tail
+      // apart from a cascade -- if a line's start is wrong but its later tokens are right, the
+      // aligner found the line and the READ-OUT picked the wrong frame.
       tokenTimes:
         lineStartAt[k] === null
           ? null
-          : Array.from({ length: Math.min(6, (lineStartAt[k + 1] ?? tokens.length) - lineStartAt[k]) }, (_, j) =>
+          : Array.from({ length: (lineStartAt[k + 1] ?? tokens.length) - lineStartAt[k] }, (_, j) =>
               Number((((firstFrame[lineStartAt[k] + j] ?? -1) * STRIDE) / SAMPLE_RATE).toFixed(3)),
             ),
     })),
   }
 }
 
+/**
+ * Both read-outs of one alignment. `start` stays the baseline (the first token, which is what arm
+ * C measured in L51) and `variant` is the gap-anchored one, so the two are paired by construction:
+ * same audio, same posterior, same Viterbi path, differing only in which token the start is read
+ * from. Nothing else can account for a difference between them.
+ */
+function withReadouts(result) {
+  return {
+    ...result,
+    lines: result.lines.map((line) => {
+      const r = line.tokenTimes ? gapAnchoredStart(line.tokenTimes) : { start: null, flagged: true, dropped: 0 }
+      return { ...line, variant: r.start, flagged: r.flagged, dropped: r.dropped }
+    }),
+  }
+}
+
 // ---------------------------------------------------------------- scoring
 
-export function scoreAgainstTruth(result, annotation) {
+export function scoreAgainstTruth(result, annotation, field = 'start') {
   const truth = new Map()
   for (const l of annotation.lines) {
     if (!l.excluded && typeof l.onset === 'number') truth.set(l.textHash, l.onset)
@@ -294,11 +311,18 @@ export function scoreAgainstTruth(result, annotation) {
       unmatched++
       continue
     }
-    if (line.start === null) {
+    if (line[field] === null || line[field] === undefined) {
       missing++
       continue
     }
-    errors.push({ sheetIndex: line.sheetIndex, error: Math.abs(line.start - truth.get(line.textHash)) })
+    errors.push({
+      sheetIndex: line.sheetIndex,
+      error: Math.abs(line[field] - truth.get(line.textHash)),
+      truth: truth.get(line.textHash),
+      predicted: line[field],
+      flagged: !!line.flagged,
+      dropped: line.dropped ?? 0,
+    })
   }
   return { errors, missing, unmatched, scored: errors.length }
 }
@@ -354,31 +378,50 @@ async function main() {
       }
     }
     const t0 = Date.now()
-    const result = await alignSong(song, { log })
-    const scored = scoreAgainstTruth(result, annotation)
-    const q = quantiles(scored.errors.map((e) => e.error))
-    all.push({ ...result, seconds: (Date.now() - t0) / 1000, ...scored, quantiles: q })
+    const result = withReadouts(await alignSong(song, { log }))
+    const base = scoreAgainstTruth(result, annotation, 'start')
+    const vari = scoreAgainstTruth(result, annotation, 'variant')
+    const qb = quantiles(base.errors.map((e) => e.error))
+    const qv = quantiles(vari.errors.map((e) => e.error))
+    all.push({
+      ...result,
+      seconds: (Date.now() - t0) / 1000,
+      baseline: { ...base, quantiles: qb },
+      variant: { ...vari, quantiles: qv },
+    })
+    const f = (x) => (x === null ? ' n/a' : x.toFixed(2).padStart(5))
     log(
-      `  -> scored ${scored.scored}, missing ${scored.missing}, unmatched ${scored.unmatched}, ` +
-        `p50 ${q.p50?.toFixed(2)}s p90 ${q.p90?.toFixed(2)}s worst ${q.worst?.toFixed(2)}s ` +
-        `(${((Date.now() - t0) / 1000).toFixed(0)}s)`,
+      `  -> ${base.scored} lines | baseline p50 ${f(qb.p50)} p90 ${f(qb.p90)} worst ${f(qb.worst)}` +
+        ` | variant p50 ${f(qv.p50)} p90 ${f(qv.p90)} worst ${f(qv.worst)}` +
+        ` | flagged ${result.lines.filter((l) => l.flagged).length}` +
+        ` (${((Date.now() - t0) / 1000).toFixed(0)}s)`,
     )
   }
 
-  const pooled = quantiles(all.flatMap((a) => a.errors.map((e) => e.error)))
+  const pool = (which) => quantiles(all.flatMap((a) => a[which].errors.map((e) => e.error)))
   const report = {
     model: MODEL,
     split: args.split,
     songs: all.length,
     parameters: { CHUNK_SEC, OVERLAP_SEC, STRIDE, SAMPLE_RATE },
-    pooled,
-    missing: all.reduce((n, a) => n + a.missing, 0),
-    unmatched: all.reduce((n, a) => n + a.unmatched, 0),
+    readout: { K, ABS_MIN, RATIO },
+    baseline: {
+      pooled: pool('baseline'),
+      missing: all.reduce((n, a) => n + a.baseline.missing, 0),
+      unmatched: all.reduce((n, a) => n + a.baseline.unmatched, 0),
+    },
+    variant: {
+      pooled: pool('variant'),
+      missing: all.reduce((n, a) => n + a.variant.missing, 0),
+      unmatched: all.reduce((n, a) => n + a.variant.unmatched, 0),
+    },
+    flagged: all.reduce((n, a) => n + a.lines.filter((l) => l.flagged).length, 0),
+    lines: all.reduce((n, a) => n + a.lines.length, 0),
     perSong: all.map((a) => ({
       song: a.song,
-      ...a.quantiles,
-      missing: a.missing,
-      unmatched: a.unmatched,
+      baseline: a.baseline.quantiles,
+      variant: a.variant.quantiles,
+      flagged: a.lines.filter((l) => l.flagged).length,
       seconds: a.seconds,
     })),
   }
