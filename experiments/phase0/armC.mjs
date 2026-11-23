@@ -343,12 +343,13 @@ export function quantiles(values) {
 // ---------------------------------------------------------------- cli
 
 function parseArgs(argv) {
-  const out = { songs: [], manifest: '.cache/pjs/manifest.json', split: null, out: null }
+  const out = { songs: [], manifest: '.cache/pjs/manifest.json', split: null, out: null, all: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--manifest') out.manifest = argv[++i]
     else if (a === '--split') out.split = argv[++i]
     else if (a === '--out') out.out = argv[++i]
+    else if (a === '--all') out.all = true
     else if (!a.startsWith('--')) out.songs.push(a)
   }
   return out
@@ -358,9 +359,10 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   const manifest = JSON.parse(readFileSync(args.manifest, 'utf8'))
   let ids = args.songs
-  if (args.split === 'development') ids = DEVELOPMENT
+  if (args.all) ids = manifest.songs.map((s) => s.id)
+  else if (args.split === 'development') ids = DEVELOPMENT
   else if (args.split === 'evaluation') ids = EVALUATION
-  if (ids.length === 0) throw new Error('name a song, or pass --split development|evaluation')
+  if (ids.length === 0) throw new Error('name a song, or pass --all / --split development|evaluation')
 
   const log = (s) => console.error(s)
   const all = []

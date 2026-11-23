@@ -111,6 +111,86 @@ shippable: the model still states no licence.
 - The baseline's own numbers on the fresh material, since the gate's clause 1 is an absolute
   bar and the paired improvement is the more informative figure.
 
-## Result
+## Result (2026-11-23): **PASS** — adopted as arm C's line-start rule
 
-_(to be written after the run, pass or fail)_
+Frozen at commit `850ed2e` (`K` 3, `ABS_MIN` 3.0 s, `RATIO` 4). Fresh material scored once:
+25 medleys at `--per 4`, 100 lines. Baseline and variant are read-outs of the same alignment.
+
+| | p50 | p90 | worst | mean | ≤250 ms | ≤2 s | missing |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline (first token) | 0.072 s | 0.857 s | 12.186 s | 0.690 s | 82/100 | 94/100 | 0 |
+| **variant (gap-anchored)** | **0.067 s** | **0.357 s** | **1.588 s** | **0.152 s** | **85/100** | **100/100** | **0** |
+
+| Clause | Bar | Result | |
+| --- | --- | --- | --- |
+| 1 | p90 ≤ 2.5 s | 0.357 s | MET (but see below) |
+| 2 | p50 ≤ 0.25 s | 0.067 s | MET |
+| 3 | no regression on already-right lines (development) | median move 0.0000 s; within-250 ms 26 → 27 | MET |
+| 4 | no missing predictions | 0 | MET |
+
+### One of my own clauses tested nothing, and the gate is weaker than it looks
+
+**Clause 1 did not discriminate.** The baseline's p90 on this material is already 0.857 s,
+comfortably under the 2.5 s bar, so clause 1 would have passed the *unmodified* arm C too. I
+calibrated 2.5 s against the canonical evaluation split's p90 of 4.691 s (L51) without
+noticing that `--per 4` puts four lines in a medley instead of six: six bad lines out of 100
+is the 94th percentile, so a p90 cannot see them at all. The clause was aimed at a statistic
+this material does not expose.
+
+That is a flaw in my pre-registration, not a reason to restate the verdict. Clauses 2–4 are
+met and were discriminating, and the paired evidence below is what actually carries the result.
+Recorded so the next gate is calibrated against the material it will be scored on.
+
+### What did discriminate: the paired comparison
+
+Same audio, same posterior, same Viterbi path; only the read-out differs.
+
+- **worst 12.186 s → 1.588 s**, **mean 0.690 s → 0.152 s**
+- **lines over 2 s: 6 → 0**
+- **6 of 100 lines moved. All 6 improved. None got worse.**
+
+| song | line | baseline | variant | tokens dropped |
+| --- | --- | --- | --- | --- |
+| medley-16 | 1 | 12.19 s | 0.39 s | 2 |
+| medley-20 | 3 | 10.71 s | 0.43 s | 1 |
+| medley-14 | 2 | 9.49 s | 0.03 s | 1 |
+| medley-25 | 1 | 8.35 s | 0.89 s | 1 |
+| medley-07 | 2 | 8.00 s | 0.10 s | 1 |
+| medley-12 | 1 | 6.98 s | 0.06 s | 1 |
+
+The hypothesis is confirmed: the first token is the unreliable one, the rest of the line is
+sound, and a line's own token rate is enough to tell which is which — **with no truth, no
+audio and no model**.
+
+### The flag is free and, here, exact
+
+6 lines flagged; **all 6 had a baseline error over 2 s. Zero false alarms**, and no line over
+2 s went unflagged. The flag is the same evidence the correction is made on, so it costs
+nothing, and on this material it is a perfect detector of the failure it corrects. Reported,
+not gated: 100 lines is far too few to claim a precision figure, and a detector tuned on
+development against one latch should be expected to look better here than it will in general.
+
+### Against ADR-0003's shape — closer, but not there
+
+Reported only. PJS medleys are not the gate's material (it needs ≥3 *accompanied* medleys and
+two real accompanied songs with blind human onsets; none of that exists yet).
+
+- **85/100 within 250 ms** — ADR-0003 asks ≥85%. Met, exactly, on this material.
+- **3 unflagged lines over 1 s** — ADR-0003 asks for **none**. `medley-01` line 3 (1.14 s),
+  `medley-22` line 3 (1.10 s), `medley-23` line 1 (1.59 s). **This is what still fails.**
+
+So the read-out takes arm C from "wrong by 12 s on 6% of lines" to "within 250 ms on 85% and
+never worse than 1.6 s", and the remaining obstacle is no longer the latch but a handful of
+lines a second out that the aligner does not know it got wrong. That is a different problem:
+the latch was detectable from the token times alone, and these are not.
+
+### What this does not change
+
+- **Arm C's own gate stays failed** (L51). This variant was not scored on medleys 07–17 and
+  cannot re-pass it.
+- **Nothing ships.** The model states no licence; MMS is CC-BY-NC. Unchanged.
+- **The material is a re-roll, not an independent corpus.** Same 100 PJS recordings, new
+  arrangement. The honest next test is a different Japanese singing corpus, or `--bed` with
+  openly licensed backing audio.
+- `medley-05`'s **late** failure (L51) is untouched, as predicted. No late-mode failure appears
+  in this material's variant results, but nothing here addresses that mode.

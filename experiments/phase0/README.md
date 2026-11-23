@@ -9,7 +9,7 @@ Decides the Android alignment engine (ADR-0003). Built on the hash-locked
 | --- | --- | --- |
 | A | Current PWA pipeline, live (`npm run benchmark:sync`, real browser) | runs exist for going-my-way, guitar, veil, will |
 | B | Catalogue LRC as-is (prior of D@lrc) | 5 songs (legacy LRCs) |
-| C | CTC forced alignment over the known lyrics (`armC.mjs`) — **ceiling only** (no shippable licence) | **run 2026-11-23: FAILED its gate** on the tail (p90 4.69 s vs 2.5 s) with p50 0.056 s. Ledger L51, spike `spikes/2026-11-23-arm-c-ctc-forced-alignment.md` |
+| C | CTC forced alignment over the known lyrics (`armC.mjs`) — **ceiling only** (no shippable licence) | **run 2026-11-23: FAILED its gate** on the tail (p90 4.69 s vs 2.5 s) with p50 0.056 s (L51). Its line-start read-out was then fixed and PASSED its own gate: worst 12.19 s → 1.59 s, 85/100 within 250 ms (L52). Arm C's gate stays failed. Spikes `spikes/2026-11-23-arm-c-*.md` |
 | D | Whisper-small known-text alignment (cross-attention DTW) in windows around a prior | `knownTextAlign.mjs` |
 
 D forces the decoder through `[sot, ja, transcribe, notimestamps, prev line, line, next line]`
