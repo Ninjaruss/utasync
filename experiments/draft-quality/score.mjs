@@ -51,8 +51,8 @@ for (const r of rows) {
   if (r.failed) { console.log(`  ${r.song.padEnd(13)}  — run failed or produced no table`); continue }
   console.log(
     `  ${r.song.padEnd(13)} ${String(r.n).padStart(4)}  ${r.offset.toFixed(2).padStart(6)}s |` +
-    `${String(r.absFix).padStart(14)} ${r.absShare.toFixed(0).padStart(4)}% ${r.absP50.toFixed(2).padStart(6)}s ${r.absP90.toFixed(2).padStart(6)}s |` +
-    `${r.resShare.toFixed(0).padStart(16)}% ${r.resP50.toFixed(2).padStart(6)}s`,
+    `${String(r.absFix).padStart(14)} ${r.absShare.toFixed(1).padStart(5)}% ${r.absP50.toFixed(2).padStart(6)}s ${r.absP90.toFixed(2).padStart(6)}s |` +
+    `${r.resShare.toFixed(1).padStart(16)}% ${r.resP50.toFixed(2).padStart(6)}s`,
   )
 }
 

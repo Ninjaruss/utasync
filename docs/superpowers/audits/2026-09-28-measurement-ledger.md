@@ -2119,3 +2119,65 @@ needed lyric text.
 `node experiments/fit/fitScreen.mjs "<song-coverage.csv>"` (records cached under `.cache/fit/`, so
 a re-run needs no requests), then
 `cd android && ./gradlew --rerun-tasks :align:test :app:testDebugUnitTest`.
+
+### L71 — what the PWA's draft would actually cost in taps: NO-GO, and where it breaks
+
+- **Date:** 2026-11-29. **Instruments:** `scripts/e2e-align.mjs` (existing; runs the real
+  pipeline fresh in Node, not stored transcripts — L32/L33) and
+  `experiments/draft-quality/`. **Gate written before any run.**
+- **Question:** with per-line tap-to-fix built (PR #80), L70's effort gate passes at either
+  tolerance, so an aligner's draft is worth having **if the draft is any good**. ADR-0007 records
+  the route that needs no new code: prepare in the PWA, export `.lrc`, import on Android. How many
+  lines would the owner have to tap after importing it?
+- **Gate:** ≤10% of lines more than 1.0 s from truth on every song rebuilt, and no song over 25%.
+  Both argued from the complaint ("a bunch of work" → "a few taps"), not from any result.
+- **Deciding frame: ABSOLUTE error**, per `e2e-align.mjs`'s own documentation. It prints the
+  residual frame with the median whole-song offset removed; the scorer reconstructs absolute =
+  residual + offset. Android has no global-offset control, so a constant lag is tapped out line by
+  line.
+
+| song | sheet | lines | offset | **taps needed** | **share** | p50 | p90 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| veil | Japanese | 48 | +0.11 s | 5 | **10.4%** | 0.23 s | 1.91 s |
+| guitar | Japanese | 37 | −0.05 s | 9 | **24.3%** | 0.40 s | 10.66 s |
+| recollect | mixed JA/EN | 61 | −0.33 s | 34 | **55.7%** | 1.30 s | 6.90 s |
+| stranger | mixed JA/EN | 65 | **+7.94 s** | 63 | **96.9%** | 7.07 s | 10.43 s |
+
+**Gate 1 fails on 4 of 4; gate 2 is violated twice. The draft route does not turn this into a few
+taps.** Even the best song is a fifth over the bar.
+
+**Where it breaks is legible, and it is not uniform.** The two Japanese-only sheets cost 10% and
+24% of lines; the two genuinely mixed JA/EN sheets cost 56% and 97%. Whatever is wrong is
+concentrated in mixed-language songs, which is the same area L62's own worst cases sat in.
+
+**Stranger is carried by a 7.94 s constant lag**, not by bad structure: its residual share is 64.6%
+against an absolute 96.9%. This is exactly why the absolute frame decides. It also names a cheap
+product lever the app does not have — **one whole-song offset control would turn 21 of those 63
+taps into a single drag**. Not a fit by declared duration, which L69 measured as catastrophic: a
+lag the user sets themselves.
+
+**The pipeline's own labels do not find its bad lines, on a different pipeline from L63's.** On
+guitar: `review=0` while 9 lines are over a second out. L63 measured this for arm D's signals; it
+holds for the shipped PWA labels too.
+
+**Cost:** 127–252 s per song on CPU in Node, roughly one play-through of compute per song. The
+browser uses WebGPU, so this figure bounds nothing except the Node path.
+
+**Instrument bug found before any verdict was recorded.** The first build of the corpus took the
+first LRCLIB record whose length matched the file, and for 3 of 4 songs that was a **romaji
+transliteration**. The sheet-language detector then reported `en`, Whisper transcribed Japanese
+audio as English, and guitar scored a 39.85 s median error at 100% of lines. That measured the
+fixture, not the pipeline. The builder now prefers a Japanese-script record among those that fit
+(guitar: 0 → 498 Japanese characters) and the three songs were re-run. The gate was untouched.
+
+**Product observation, independent of the verdict:** LRCLIB holds romaji and Japanese records for
+the same song side by side — 15 records fit guitar alone — and the app's candidate list shows
+length, title, artist and album but **nothing about the script**. A user can adopt a romaji sheet
+by accident, and it changes what the app can do with the song.
+
+**Limits:** four songs, one library, one configuration; a catalogue LRC is a reference, not truth
+(L39); the lyric text came from the same record as the truth, the best case for text matching.
+
+**Reproduce:** `node experiments/draft-quality/fixtures.mjs <slug> <mp3> <title> [artist]`, then
+`sh experiments/draft-quality/run.sh <out>`, then `node experiments/draft-quality/score.mjs <out>`.
+Logs contain lyric text and stay outside the repository (rule 6).

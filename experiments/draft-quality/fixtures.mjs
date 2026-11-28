@@ -21,9 +21,21 @@ const audioSec = Number.parseFloat(execFileSync('ffprobe', [
 const params = artist ? { track_name: title, artist_name: artist } : { track_name: title }
 const res = await fetch(`https://lrclib.net/api/search?${new URLSearchParams(params)}`, { headers: { 'User-Agent': UA } })
 const records = res.ok ? await res.json() : []
-const match = (Array.isArray(records) ? records : [])
+/** Japanese characters in a sheet: kana or CJK ideographs. */
+const japaneseChars = (t) =>
+  [...t].filter((c) => (c >= '\u3040' && c <= '\u30ff') || (c >= '\u4e00' && c <= '\u9fff')).length
+
+const fits = (Array.isArray(records) ? records : [])
   .filter((r) => r.syncedLyrics && typeof r.duration === 'number')
-  .find((r) => Math.abs(r.duration - audioSec) <= TOLERANCE_S)
+  .filter((r) => Math.abs(r.duration - audioSec) <= TOLERANCE_S)
+
+// Among records that fit the file, prefer one actually written in Japanese. LRCLIB holds
+// romaji transliterations of Japanese songs, and taking the first duration match picked
+// those for 3 of 4 songs on the first attempt — which made the sheet language detector
+// say "en" and Whisper transcribe Japanese audio as English, a 40 s median error that
+// measured my fixture choice rather than the pipeline. Found before any verdict was
+// recorded; the gate is untouched.
+const match = [...fits].sort((a, b) => japaneseChars(b.syncedLyrics) - japaneseChars(a.syncedLyrics))[0]
 
 if (!match) {
   console.error(`${slug}: no record within ${TOLERANCE_S}s of ${audioSec.toFixed(0)}s`)
@@ -38,4 +50,6 @@ const dir = `.cache/draft-quality/${slug}`
 mkdirSync(dir, { recursive: true })
 writeFileSync(`${dir}/lyrics.txt`, lines.join('\n'))
 writeFileSync(`${dir}/truth.json`, JSON.stringify({ syncedLyrics: match.syncedLyrics }))
-console.log(`${slug}: audio ${audioSec.toFixed(0)}s, record ${match.duration}s, ${lines.length} lines -> ${dir}`)
+const jp = japaneseChars(match.syncedLyrics)
+console.log(`${slug}: audio ${audioSec.toFixed(0)}s, record ${match.duration}s, ${lines.length} lines, ` +
+  `${jp} japanese chars (${fits.length} records fit) -> ${dir}`)
