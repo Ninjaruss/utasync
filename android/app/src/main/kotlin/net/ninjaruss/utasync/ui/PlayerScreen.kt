@@ -71,6 +71,8 @@ import net.ninjaruss.utasync.data.PrepareState
 import net.ninjaruss.utasync.data.AnchorEntity
 import net.ninjaruss.utasync.data.Readiness
 import net.ninjaruss.utasync.data.SongDao
+import net.ninjaruss.utasync.data.effectiveShift
+import net.ninjaruss.utasync.data.shiftLines
 import net.ninjaruss.utasync.data.readinessOf
 import net.ninjaruss.utasync.data.resolveStarts
 import net.ninjaruss.utasync.japanese.WordInfo
@@ -161,6 +163,11 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     // process death the honest answer is that there is nothing left to undo, not a wrong one.
     val fixes = remember { LineFixSession() }
     var fixCount by remember { mutableIntStateOf(0) }
+    // The last whole-song shift, kept so "Undo shift" can apply its exact inverse. Not
+    // saveable for the same reason as the fix stack: after process death the honest answer
+    // is that there is nothing left to undo.
+    var lastShiftMs by remember { mutableLongStateOf(0L) }
+    var shiftNotice by remember { mutableStateOf<String?>(null) }
     val correcting = nudging != null || tapping || sourcing || fixing
 
     /** Re-times one line to wherever playback is now, remembering what it had. */
@@ -238,6 +245,36 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     // Stated as "only SINGABLE highlights" rather than "WORDS_ONLY does not", so a readiness that
     // is not about the lines (a lookup in flight, say) can never let a half-timed song follow along.
     val active = if (readiness != Readiness.SINGABLE) -1 else activeLineIndex(starts, positionMs)
+
+    /**
+     * Moves every computed line so the one playing starts now. L71 measured why: a draft
+     * wrong by a constant lag cost 63 separate taps when 21 of them were one adjustment.
+     * Pins are left where they are — the user placed them against this audio, so they are
+     * already right, and resolveStarts reconciles the two.
+     */
+    fun shiftAllToHere() {
+        val c = controller ?: return
+        val from = starts.getOrNull(active) ?: return
+        val delta = c.currentPosition - from
+        scope.launch {
+            val applied = effectiveShift(lines, delta)
+            if (applied != 0L) dao.replaceLines(songId, shiftLines(lines, delta))
+            lastShiftMs = applied
+            shiftNotice = shiftAllNotice(applied)
+        }
+    }
+
+    /** Puts the whole song back by the exact amount the last shift moved it. */
+    fun undoShift() {
+        val back = lastShiftMs
+        if (back == 0L) return
+        scope.launch {
+            dao.replaceLines(songId, shiftLines(lines, -back))
+            lastShiftMs = 0
+            shiftNotice = null
+        }
+    }
+
     // The active line's words, for the sheet. Unconditional, so the effect behind it keeps its
     // place in composition: with no active line it analyses the empty string, which is no words.
     val activeLine = lines.getOrNull(active)
@@ -396,11 +433,24 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            fixTimingHint(fixCount),
+                            shiftNotice ?: fixTimingHint(fixCount),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { undoFix() }, enabled = fixCount > 0) { Text("Undo") }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // One press for a whole-song lag, instead of one press per line.
+                        TextButton(
+                            onClick = { shiftAllToHere() },
+                            enabled = starts.getOrNull(active) != null,
+                        ) { Text("Shift all to here") }
+                        TextButton(onClick = { undoShift() }, enabled = lastShiftMs != 0L) {
+                            Text("Undo shift")
+                        }
                     }
                 }
                 // Checked against the times the user will actually see (anchors applied), not
