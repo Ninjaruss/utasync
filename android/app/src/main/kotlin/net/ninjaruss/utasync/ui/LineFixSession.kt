@@ -55,3 +55,18 @@ fun fixTimingHint(fixCount: Int): String = when (fixCount) {
     1 -> "1 line re-timed. Tap another, or Undo."
     else -> "$fixCount lines re-timed. Tap another, or Undo."
 }
+
+/**
+ * What the player says after moving every line at once. The size and the direction are
+ * both stated, because a whole-song shift changes every line the user can see, and one
+ * that reported only "done" would leave them hunting through the song to find out what
+ * happened.
+ */
+fun shiftAllNotice(appliedMs: Long): String = when {
+    appliedMs == 0L -> "These lines are already where you are."
+    appliedMs > 0 -> "All lines moved ${seconds(appliedMs)} later. Undo shift puts them back."
+    else -> "All lines moved ${seconds(-appliedMs)} earlier. Undo shift puts them back."
+}
+
+/** Tenths of a second, which is as fine as anyone can place a tap by ear. */
+private fun seconds(ms: Long): String = "${ms / 1000}.${(ms % 1000) / 100} s"

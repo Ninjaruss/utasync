@@ -3,6 +3,7 @@ package net.ninjaruss.utasync.ui
 import net.ninjaruss.utasync.data.AnchorEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,5 +95,29 @@ class LineFixSessionTest {
 
     @Test fun `every hint offers a way out once there is something to undo`() {
         for (n in 1..3) assertTrue(fixTimingHint(n), fixTimingHint(n).contains("Undo"))
+    }
+
+    // ---- Moving every line at once (ledger L71). ----
+
+    @Test fun `a whole-song shift states its size and its direction`() {
+        val later = shiftAllNotice(7_940)
+        assertTrue(later, later.contains("7.9 s"))
+        assertTrue(later, later.contains("later"))
+        val earlier = shiftAllNotice(-1_500)
+        assertTrue(earlier, earlier.contains("1.5 s"))
+        assertTrue(earlier, earlier.contains("earlier"))
+        // A shift that moved everything must never read as having moved nothing.
+        assertNotEquals(shiftAllNotice(0), later)
+    }
+
+    @Test fun `a shift of nothing says so rather than claiming a move`() {
+        val none = shiftAllNotice(0)
+        assertFalse(none, none.contains("moved"))
+    }
+
+    @Test fun `every shift that happened offers the way back`() {
+        for (ms in listOf(-9_000L, -100L, 100L, 9_000L)) {
+            assertTrue(ms.toString(), shiftAllNotice(ms).contains("Undo shift"))
+        }
     }
 }
