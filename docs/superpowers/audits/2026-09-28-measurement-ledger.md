@@ -2120,6 +2120,201 @@ needed lyric text.
 a re-run needs no requests), then
 `cd android && ./gradlew --rerun-tasks :align:test :app:testDebugUnitTest`.
 
+### L67 — A download site's tail in the filename, measured against LRCLIB's search
+
+**Why:** the first real-song run (2026-11-28) found that every audio file on the owner's device is
+downloader output with **no embedded title or artist tags at all**, so `tagsFromFilename` decides
+every song's name. Each name ends in a bitrate and the site's host, which both goes into the
+lookup and fills the title bar. The question was whether removing that tail is worth doing, and
+how much of the problem it actually solves.
+
+**Method:** the owner's ten local audio files, by filename only. For each, `GET /api/search` with
+`track_name=<name>` — the parameter the app really sends (`searchUrl`), not the free-text `q`,
+which answers differently and would have overstated the result. Counted: files returning at least
+one candidate. No lyric text was read, stored or printed (rule 6).
+
+| name sent | files with ≥1 candidate |
+| --- | --- |
+| as-is, extension removed | **1 / 10** |
+| with the download tail removed | **2 / 10** |
+| tail removed, then `-`/`_` turned into spaces | **2 / 10** |
+
+**Result, and the honest size of it:** removing the tail recovers **one** more file out of ten.
+The larger, non-numeric gain is that all 7 downloader files get a title that reads as a title
+instead of one ending in a hostname. The remaining 7 fail for a reason no filename rule can fix:
+the name is a sentence a downloader wrote ("…-opening-full-…-lyrics"), or a bare song name with no
+artist, and `/api/get` needs both names. **A rename in the app, which does not exist, is what
+unblocks those — not more parsing.**
+
+**Dead end (measured, do not retry):** turning `-` and `_` into spaces after stripping the tail
+changed nothing, 2/10 either way. LRCLIB's search is insensitive to it. It is not in the shipped
+rule.
+
+**The constants, and why they are these:** a tail is dropped only on two shapes that are
+unmistakably a machine's — a host with **two or more** dots, or a host of any depth with a
+**bitrate** (`\d{2,4}k?(bps)?`) immediately before it. A bare trailing number is never dropped on
+its own. This is deliberately strict because there is still **no rename in the app**, so a word
+taken off a real title could not be put back. Checked against 6 adversarial names that must
+survive untouched ("Song - 1999", "Blink-182 - 2001", "Artist - Track 128", "Artist - Song.live",
+"U.S.A.", a name that is nothing but a tail): **0 of 6 altered**, pinned in `AudioTagsTest`.
+
+**Reproduce:** `cd android && ./gradlew --rerun-tasks :prepare:testDebugUnitTest` for the rule.
+The 10-file table is a one-off against a live service over local files that are not in the
+repository; the method above is the whole of it.
+### L68 — `q` versus `track_name` on rung 2: NO CHANGE (gate failed)
+
+**Why:** while measuring L67 it looked as though the app was asking LRCLIB the wrong way.
+`searchUrl` sends `/api/search?track_name=…`, and the free-text parameter answers very
+differently: for one of the owner's files, `track_name=road to tomorrow` returns **0**
+records where `q=road to tomorrow` returns **17**. On raw result counts, `q` looked
+clearly better.
+
+**Gate, written before the first run** (`experiments/lookup-query/README.md`): switch
+rung 2 to `q` only if (1) `q` finds a usable record for strictly more files in some
+regime, **and** (2) `q` never loses a file that `track_name` found. Crucially, a probe
+counts as a hit only when the returned list contains a record whose duration is within
+**±3 s of the user's own file** — not merely when the list is non-empty. Twenty wrong
+records are worse than none: they cost a decision and invite a wrong pick.
+
+**Method:** the owner's 10 local songs (a 7 s practice clip in the same folder is skipped
+and reported). Two name forms — the filename with the L67 tail removed, and a title and
+artist typed by hand — each asked both ways. Rung 1 (`/api/get`) was out of scope
+throughout: it is an exact lookup and keeps sending exact fields.
+
+| how the name is got | `track_name` | `q` |
+| --- | --- | --- |
+| from the filename | **2 / 10** | **2 / 10** |
+| from a typed name | **5 / 10** | **5 / 10** |
+
+**Result: the gate fails on condition 1 and rung 2 is unchanged.** `q` finds a usable
+record for exactly the same files; it loses none, but it gains none either. It is also
+slightly *worse* where both succeed: over the five typed-name hits the first matching
+record sits at ranks 1,1,2,1,1 under `track_name` and 1,1,1,3,3 under `q`, so `q` pushes
+the right answer further down the list the user reads.
+
+**What the initial observation actually was:** `q` returns *more records*, not *better*
+ones. Result count is not recall, and the gate existed to catch exactly that. Had the
+decision been made on the 0-versus-17 number alone, the app would have shipped a change
+that found nothing new and ranked the right answer lower.
+
+**The more useful number this produced,** and the one that bears on what the app is worth:
+with a correct title and artist typed in, only **5 of the owner's 10 songs** have a
+length-matching record on LRCLIB at all. Three return nothing under any spelling
+(Japanese titles), and one — a First Take live recording — has only studio cuts 1:55 out.
+Catalogue coverage, not the query, is the ceiling on automatic preparation here.
+
+**Limits, stated before the run:** a duration match is a proxy for the right record, not
+proof; nothing was heard. Ten files, one person's library, heavy on Japanese titles; this
+does not generalise to another catalogue. Where a title and artist could not be
+established with confidence, the file was probed by title only.
+
+**Reproduce:** `node experiments/lookup-query/probe.mjs <folder-of-audio-files> [names.json]`
+### L69 — fitting a wrong-cut record to the audio: NO-GO, and not for the expected reason
+
+- **Date:** 2026-11-28. **Instrument:** `experiments/lrc-fit/fit.mjs`. **Gate pre-registered
+  before any code existed**, in `experiments/lrc-fit/README.md`.
+- **Question:** L68 found that only 5 of the owner's 10 songs have a record whose length matches
+  their file, and that the others often *do* have a record — for a different cut. Can a global
+  affine map (`t' = scale·t + offset`) put such a record on the user's audio well enough to sing
+  to? Arms: **A0** the record untouched, **A1** scale by declared-duration ratio, **A2** that plus
+  one tap on line 1, **A3** two taps (first and last line), which determines the map exactly.
+
+**The corpus turned out not to contain the case.** Of the owner's songs, 3 have a reference
+record and a differing-duration record with enough matched lines; 4 have no reference at all.
+And on every one of the 16 pairs, **A0 — the record left completely alone — already puts 100% of
+matched lines within 1.0 s of the reference** (74–82% within 0.5 s, worst 1.0 s).
+
+| arm | pairs ≥85% within 1.0 s | worst line seen |
+| --- | --- | --- |
+| A0 (untouched) | 16 of 16 | 1.0 s |
+| A1 (scale by duration ratio) | 0 of 16 | **17.5 s** |
+| A2 (ratio + 1 tap) | 0 of 16 | 15.3 s |
+| A3 (2 taps) | 15 of 16 | 1.0 s |
+
+**So a record whose declared duration differs mostly carries the same timings.** These are not
+different cuts; they are the same recording catalogued under different albums and uploaders, with
+unreliable `duration` metadata. There is nothing for a fit to repair.
+
+**The one real different-cut case cannot be scored here.** The 393 s First Take recording has only
+278 s studio records — and precisely because no matching record exists, there is no reference to
+measure a fit against. This is structural, not a gap in effort: wherever fitting would be needed,
+truth is absent by definition. Measuring it would need a reference built by hand.
+
+**The finding worth carrying forward, and it is a real one: never scale by declared duration.**
+A1 is the obvious implementation of this idea and it is *catastrophic* — 0 of 16 pairs usable,
+single lines up to 17.5 s out, on records that were correct before it touched them. The duration
+field is metadata, not a measurement, and the first run of this probe found LRCLIB records
+claiming 8 s whose lyrics run past 200 s (dropped by a coherence filter added mid-spike; the gate
+was not touched).
+
+**Consequence for L68.** That entry's hit test was `|record.duration − file duration| ≤ 3 s`. This
+spike shows that field is unreliable, so **L68's 5-of-10 is a floor, not an estimate**: a usable
+record with a wrong duration would have been counted a miss. The direction of the error is known;
+its size is not.
+
+**Verdict: do not build the fit.** Both gate conditions fail, and the deeper reason is that the
+problem it addresses is either already solved by leaving the record alone, or unmeasurable here.
+
+**Limits:** three songs, one library; a version-matching record is a reference, not truth (L39);
+a "different cut" is not one thing, and this corpus separates none of them.
+
+**Reproduce:** `node experiments/lrc-fit/fit.mjs <folder-of-audio-files> [names.json]`
+(records cached under `.cache/lrc-fit/`, which holds lyric text and is not committed).
+### L70 — approach B scored on user effort: FAILS today, and says what to build first
+
+- **Date:** 2026-11-28. **Instrument:** `experiments/effort/actions.mjs`. **Gate and method in
+  `experiments/effort/README.md`, written before the numbers were put together.**
+- **Not ADR-0003 re-litigated.** That gate asked whether arm D is accurate enough to be the
+  engine; a required column failed and that stands. This asks whether arm D's output is a cheaper
+  **starting point** than nothing. A draft can be worth having while being far too inaccurate to
+  trust. Arm D is not re-scored: L62's table is taken exactly as published.
+- **Declared:** L62's per-song table was already read, so no threshold chosen now is honestly
+  pre-registered against it. The threshold is therefore argued from the user's own complaint —
+  "a bunch of work", so a route must at least **halve** it — applied to every song including the
+  one already known to be worst, and the result is offered as a **screen, not a certificate**.
+
+**Counted:** user actions to get every line right. Tapping every line costs `N`. Starting from the
+draft costs `cost × B`, where `B` is the lines the user bothers to fix. Both need a full listen, so
+listening is not what separates them and is not counted.
+
+| | guitar | recollect | stranger | veil | going-my-way | worst | verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| lines | 36 | 47 | 59 | 48 | 31 | | |
+| **nudge (3 actions), fixes >1 s** | **1.00×** | 1.42× | 3.28× | 4.00× | 5.17× | **1.00×** | **FAIL** |
+| tap-to-fix (1 action), fixes >1 s | 3.00× | 4.27× | 9.83× | 12.0× | 15.5× | 3.00× | PASS |
+| nudge (3 actions), fixes only >2 s | 3.00× | 3.92× | 4.92× | 5.33× | 10.3× | 3.00× | PASS |
+
+**The gate is the first row — the only affordance that exists — and it fails.** On
+guitar-loneliness, starting from the aligner's draft and nudging its 12 wrong lines costs
+*exactly as many actions* as tapping all 36 from scratch. The aligner buys nothing on the song
+that needs it most.
+
+**Two things flip it, and neither is a measurement.**
+
+1. **A one-tap per-line fix.** There is none: `TapSession` times lines strictly in order from
+   line 0 (`nextLine = times.size`), so line 17 cannot be re-timed on its own. Correcting one line
+   means long-press → nudge screen → drag → done, three actions. Give the player "tap this line's
+   start as it plays" and the worst song goes 1.00× → 3.00×.
+2. **What the user will tolerate.** At >1 s it fails; at >2 s the same affordance passes at 3.00×.
+   Nobody has measured how wrong a line must be before this user bothers to fix it, and the
+   verdict turns on it.
+
+**Consequence — build the correction, not the aligner.** Per-line tap-to-fix is small, lives
+entirely in code Android already has (anchors, `applyAnchors`, `TapSession`), helps whether or not
+an aligner ever arrives, and is what moves approach B from FAIL to PASS. Porting a pipeline first
+would be building the expensive half on top of a missing cheap one.
+
+**Also worth recording: approach B needs no Kotlin port to be tried at all.** ADR-0007 already
+notes the PWA keeps its pipeline and that preparation there plus `.lrc` export is a working route
+into Android. One real song prepared that way would measure the whole question end to end, on
+shipped software.
+
+**Limits:** five songs, one library, one aligner run, same corpus and caveats as L62. Actions are
+a proxy for effort — a tap placed in real time is not the same work as a drag made at leisure, and
+both count as one. `B` assumes the user finds every wrong line; L63 measured that nothing marks
+them, so this **understates** the draft route's real cost.
+
+**Reproduce:** `node experiments/effort/actions.mjs`
 ### L71 — what the PWA's draft would actually cost in taps: NO-GO, and where it breaks
 
 - **Date:** 2026-11-29. **Instruments:** `scripts/e2e-align.mjs` (existing; runs the real
