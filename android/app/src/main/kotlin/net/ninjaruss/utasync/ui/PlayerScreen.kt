@@ -39,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ import net.ninjaruss.utasync.align.writeLrc
 import net.ninjaruss.utasync.UtasyncApplication
 import net.ninjaruss.utasync.data.LineEntity
 import net.ninjaruss.utasync.data.PrepareState
+import net.ninjaruss.utasync.data.AnchorEntity
 import net.ninjaruss.utasync.data.Readiness
 import net.ninjaruss.utasync.data.SongDao
 import net.ninjaruss.utasync.data.readinessOf
@@ -151,7 +153,46 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     var nudging by rememberSaveable { mutableStateOf<Int?>(null) }
     var tapping by rememberSaveable { mutableStateOf(false) }
     var sourcing by rememberSaveable { mutableStateOf(false) }
-    val correcting = nudging != null || tapping || sourcing
+    // "Fix timing": a tap on a line re-times THAT line and nothing else. The missing middle
+    // between nudging one line through its own screen (three actions, ledger L70) and tapping
+    // the whole song from line 0, which is all TapSession can do.
+    var fixing by rememberSaveable { mutableStateOf(false) }
+    // Undo for this pass. Not rememberSaveable: it holds what each line had before, and after
+    // process death the honest answer is that there is nothing left to undo, not a wrong one.
+    val fixes = remember { LineFixSession() }
+    var fixCount by remember { mutableIntStateOf(0) }
+    val correcting = nudging != null || tapping || sourcing || fixing
+
+    /** Re-times one line to wherever playback is now, remembering what it had. */
+    fun fixLine(index: Int) {
+        val c = controller ?: return
+        val at = c.currentPosition
+        scope.launch {
+            val previous = dao.anchors(songId).firstOrNull { it.lineIndex == index }
+            fixes.record(index, previous)
+            fixCount = fixes.count
+            dao.upsertUser(AnchorEntity(songId = songId, lineIndex = index, timeMs = at, source = "user"))
+        }
+    }
+
+    /** Puts back exactly what the last fixed line had, including having had nothing. */
+    fun undoFix() {
+        val last = fixes.undoLast() ?: return
+        fixCount = fixes.count
+        scope.launch {
+            val previous = last.previous
+            when {
+                previous == null -> dao.deleteAnchor(songId, last.lineIndex)
+                previous.source == "user" -> dao.upsertUser(previous)
+                // upsertAuto refuses to overwrite a user pin, and the fix being undone is one,
+                // so the fix has to go before the automatic time can come back.
+                else -> {
+                    dao.deleteAnchor(songId, last.lineIndex)
+                    dao.upsertAuto(previous)
+                }
+            }
+        }
+    }
 
     // Practice: the line being looped (null = off) and the playback speed.
     var repeatLine by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -299,6 +340,17 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                             // Name the line actually latched: the latch is at toggle time (L47).
                             label = { Text(repeatLine?.let { "Repeat line ${it + 1}" } ?: "Repeat line") },
                         )
+                        // Here rather than in the app bar, which already holds three actions and
+                        // a title that is whatever a file was called.
+                        FilterChip(
+                            selected = fixing,
+                            enabled = lines.isNotEmpty(),
+                            onClick = {
+                                fixing = !fixing
+                                if (!fixing) { fixes.clear(); fixCount = 0 }
+                            },
+                            label = { Text("Fix timing") },
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         SPEEDS.forEach { s ->
@@ -337,6 +389,20 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                     )
                 }
+                if (fixing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            fixTimingHint(fixCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { undoFix() }, enabled = fixCount > 0) { Text("Undo") }
+                    }
+                }
                 // Checked against the times the user will actually see (anchors applied), not
                 // against the sheet as stored, and shown here rather than at import: a song whose
                 // lyrics arrived automatically never passes through an import screen. It is the
@@ -373,9 +439,18 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                                 .combinedClickable(
                                     onLongClickLabel = "Nudge this line's start",
                                     onLongClick = { nudging = i },
-                                    onClickLabel = if (isActive) null else "Seek to this line",
+                                    // In "Fix timing" every row is the control, the active one
+                                    // included: the line you are on is the one most likely to be
+                                    // the line you just heard start late.
+                                    onClickLabel = when {
+                                        fixing -> "Set this line's start to now"
+                                        isActive -> null
+                                        else -> "Seek to this line"
+                                    },
                                     onClick = {
-                                        if (!isActive) {
+                                        if (fixing) {
+                                            fixLine(i)
+                                        } else if (!isActive) {
                                             starts.getOrNull(i)?.let { controller?.seekTo(it) }
                                             if (repeatLine != null && starts.getOrNull(i) != null) repeatLine = i
                                         }
@@ -392,7 +467,9 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                                 RubyText(
                                     words = words,
                                     onWordTap = { index -> lookingUp = words[index] },
-                                    tappable = isActive,
+                                    // A word's own tap opens the dictionary, which would eat the
+                                    // correction on the one line most likely to need it.
+                                    tappable = isActive && !fixing,
                                     // A word's own gesture handler swallows the long press, so
                                     // the row's is handed down to it: long-press is unchanged on
                                     // every row, the active one included.
