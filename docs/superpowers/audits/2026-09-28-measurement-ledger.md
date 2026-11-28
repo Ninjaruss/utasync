@@ -2120,6 +2120,95 @@ needed lyric text.
 a re-run needs no requests), then
 `cd android && ./gradlew --rerun-tasks :align:test :app:testDebugUnitTest`.
 
+### L67 — A download site's tail in the filename, measured against LRCLIB's search
+
+**Why:** the first real-song run (2026-11-28) found that every audio file on the owner's device is
+downloader output with **no embedded title or artist tags at all**, so `tagsFromFilename` decides
+every song's name. Each name ends in a bitrate and the site's host, which both goes into the
+lookup and fills the title bar. The question was whether removing that tail is worth doing, and
+how much of the problem it actually solves.
+
+**Method:** the owner's ten local audio files, by filename only. For each, `GET /api/search` with
+`track_name=<name>` — the parameter the app really sends (`searchUrl`), not the free-text `q`,
+which answers differently and would have overstated the result. Counted: files returning at least
+one candidate. No lyric text was read, stored or printed (rule 6).
+
+| name sent | files with ≥1 candidate |
+| --- | --- |
+| as-is, extension removed | **1 / 10** |
+| with the download tail removed | **2 / 10** |
+| tail removed, then `-`/`_` turned into spaces | **2 / 10** |
+
+**Result, and the honest size of it:** removing the tail recovers **one** more file out of ten.
+The larger, non-numeric gain is that all 7 downloader files get a title that reads as a title
+instead of one ending in a hostname. The remaining 7 fail for a reason no filename rule can fix:
+the name is a sentence a downloader wrote ("…-opening-full-…-lyrics"), or a bare song name with no
+artist, and `/api/get` needs both names. **A rename in the app, which does not exist, is what
+unblocks those — not more parsing.**
+
+**Dead end (measured, do not retry):** turning `-` and `_` into spaces after stripping the tail
+changed nothing, 2/10 either way. LRCLIB's search is insensitive to it. It is not in the shipped
+rule.
+
+**The constants, and why they are these:** a tail is dropped only on two shapes that are
+unmistakably a machine's — a host with **two or more** dots, or a host of any depth with a
+**bitrate** (`\d{2,4}k?(bps)?`) immediately before it. A bare trailing number is never dropped on
+its own. This is deliberately strict because there is still **no rename in the app**, so a word
+taken off a real title could not be put back. Checked against 6 adversarial names that must
+survive untouched ("Song - 1999", "Blink-182 - 2001", "Artist - Track 128", "Artist - Song.live",
+"U.S.A.", a name that is nothing but a tail): **0 of 6 altered**, pinned in `AudioTagsTest`.
+
+**Reproduce:** `cd android && ./gradlew --rerun-tasks :prepare:testDebugUnitTest` for the rule.
+The 10-file table is a one-off against a live service over local files that are not in the
+repository; the method above is the whole of it.
+### L68 — `q` versus `track_name` on rung 2: NO CHANGE (gate failed)
+
+**Why:** while measuring L67 it looked as though the app was asking LRCLIB the wrong way.
+`searchUrl` sends `/api/search?track_name=…`, and the free-text parameter answers very
+differently: for one of the owner's files, `track_name=road to tomorrow` returns **0**
+records where `q=road to tomorrow` returns **17**. On raw result counts, `q` looked
+clearly better.
+
+**Gate, written before the first run** (`experiments/lookup-query/README.md`): switch
+rung 2 to `q` only if (1) `q` finds a usable record for strictly more files in some
+regime, **and** (2) `q` never loses a file that `track_name` found. Crucially, a probe
+counts as a hit only when the returned list contains a record whose duration is within
+**±3 s of the user's own file** — not merely when the list is non-empty. Twenty wrong
+records are worse than none: they cost a decision and invite a wrong pick.
+
+**Method:** the owner's 10 local songs (a 7 s practice clip in the same folder is skipped
+and reported). Two name forms — the filename with the L67 tail removed, and a title and
+artist typed by hand — each asked both ways. Rung 1 (`/api/get`) was out of scope
+throughout: it is an exact lookup and keeps sending exact fields.
+
+| how the name is got | `track_name` | `q` |
+| --- | --- | --- |
+| from the filename | **2 / 10** | **2 / 10** |
+| from a typed name | **5 / 10** | **5 / 10** |
+
+**Result: the gate fails on condition 1 and rung 2 is unchanged.** `q` finds a usable
+record for exactly the same files; it loses none, but it gains none either. It is also
+slightly *worse* where both succeed: over the five typed-name hits the first matching
+record sits at ranks 1,1,2,1,1 under `track_name` and 1,1,1,3,3 under `q`, so `q` pushes
+the right answer further down the list the user reads.
+
+**What the initial observation actually was:** `q` returns *more records*, not *better*
+ones. Result count is not recall, and the gate existed to catch exactly that. Had the
+decision been made on the 0-versus-17 number alone, the app would have shipped a change
+that found nothing new and ranked the right answer lower.
+
+**The more useful number this produced,** and the one that bears on what the app is worth:
+with a correct title and artist typed in, only **5 of the owner's 10 songs** have a
+length-matching record on LRCLIB at all. Three return nothing under any spelling
+(Japanese titles), and one — a First Take live recording — has only studio cuts 1:55 out.
+Catalogue coverage, not the query, is the ceiling on automatic preparation here.
+
+**Limits, stated before the run:** a duration match is a proxy for the right record, not
+proof; nothing was heard. Ten files, one person's library, heavy on Japanese titles; this
+does not generalise to another catalogue. Where a title and artist could not be
+established with confidence, the file was probed by title only.
+
+**Reproduce:** `node experiments/lookup-query/probe.mjs <folder-of-audio-files> [names.json]`
 ### L69 — fitting a wrong-cut record to the audio: NO-GO, and not for the expected reason
 
 - **Date:** 2026-11-28. **Instrument:** `experiments/lrc-fit/fit.mjs`. **Gate pre-registered
