@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="index, follow" />
+    <title>Privacy Policy (Android app) — Utasync</title>
+    <meta name="description" content="How the Utasync Android app handles your data. No accounts, no tracking, no analytics; your library and audio stay on your device, and one optional lyric lookup is the only network request." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/legal/legal.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <a class="back" href="/">← Back to Utasync</a>
+      <header>
+        <h1>Privacy Policy — Android app</h1>
+        <p class="subtitle">Utasync (歌sync) for Android — learn languages through music</p>
+        <p class="updated">Last updated: November 30, 2026</p>
+      </header>
+
+      <main>
+        <p>
+          This policy covers the <strong>Utasync Android app</strong> (package
+          <code>net.ninjaruss.utasync</code>). The web app has
+          <a href="/privacy/">its own policy</a>, and the two are genuinely different: the web app
+          can download AI models and talk to several services, while the Android app does neither.
+          If you installed Utasync from an app store or an APK, this is the page that applies to
+          you.
+        </p>
+
+        <h2>Summary</h2>
+        <ul>
+          <li>No account, no sign-in, no personal details — none are required or accepted.</li>
+          <li>No analytics, advertising, telemetry, or crash reporting is built in.</li>
+          <li>We operate no server. There is no Utasync backend that could receive your data.</li>
+          <li>Your songs, audio, lyrics, timings and settings stay in app storage on your device.</li>
+          <li>
+            The app makes exactly one kind of network request: an optional lyric lookup to
+            <a href="https://lrclib.net/" rel="noreferrer">LRCLIB</a>. It can be switched off, and
+            nothing else in the app uses the network.
+          </li>
+          <li>No audio ever leaves your device.</li>
+        </ul>
+
+        <h2>What is stored on your device</h2>
+        <p>
+          The app keeps a local database (songs, lyric lines, your timing corrections, and a
+          bundled Japanese dictionary) in its own private storage, plus the settings you choose.
+          Audio is <em>not</em> copied into the app: you pick a file and the app stores a reference
+          to it, reading it from where it already lives.
+        </p>
+        <p>
+          Android’s automatic cloud backup is switched off for this app
+          (<code>allowBackup="false"</code>), so this data is not copied to Google Drive or
+          transferred to a new device. Uninstalling the app deletes it.
+        </p>
+
+        <h2>The one network request</h2>
+        <p>
+          When you ask the app to find lyrics for a song, it queries LRCLIB, a community lyrics
+          database. That request carries:
+        </p>
+        <ul>
+          <li>the song title and artist, as read from your file’s tags or its filename;</li>
+          <li>the track length, on the exact-match lookup only;</li>
+          <li>
+            a User-Agent identifying the app and its version
+            (<code>Utasync/&lt;version&gt; (https://github.com/Ninjaruss/utasync)</code>), which
+            LRCLIB asks clients to send.
+          </li>
+        </ul>
+        <p>
+          It does not carry your audio, your device identifiers, your timing corrections, your
+          album name, or anything about you. The request goes over HTTPS. Your IP address is
+          necessarily visible to LRCLIB, as it is to any server you contact; LRCLIB’s handling of
+          that is governed by its own terms.
+        </p>
+        <p>
+          Lyric fetching is on by default and can be turned off from the lyrics screen, after
+          which the app makes no network requests at all. The app is fully usable offline: you can
+          import a <code>.lrc</code> file, or tap along to set the timings yourself.
+        </p>
+
+        <h2>Permissions</h2>
+        <p>
+          The app declares one permission, <code>INTERNET</code>, used only for the lyric lookup
+          above. Audio files are opened through Android’s own file picker, which grants access to
+          the single file you choose — the app holds no broad storage permission and cannot see
+          the rest of your files.
+        </p>
+
+        <h2>On-device processing</h2>
+        <p>
+          Furigana, word readings, dictionary lookups and the practice features all run on your
+          device from a dictionary bundled in the app. Nothing is sent anywhere to be processed,
+          and the app downloads no models.
+        </p>
+
+        <h2>Children’s privacy</h2>
+        <p>
+          Utasync is not directed at children under 13. Because the app collects no personal
+          information — there is no account, no sign-in, and no server — there is nothing for us to
+          receive from a child or anyone else.
+        </p>
+
+        <h2>Changes to this policy</h2>
+        <p>
+          We may update this policy from time to time. The “Last updated” date above will change
+          when we do. This page is part of the public source, so what changed, and when, is
+          visible in the repository’s history.
+        </p>
+
+        <h2>Contact</h2>
+        <p>
+          Questions about privacy:
+          <a href="mailto:mailbox@ninjaruss.net">mailbox@ninjaruss.net</a>
+        </p>
+      </main>
+
+      <footer>
+        <a href="/privacy/">Web app policy</a>
+        ·
+        <a href="/terms/">Terms of Service</a>
+        ·
+        <a href="/">Utasync</a>
+      </footer>
+    </div>
+  </body>
+</html>

@@ -76,6 +76,9 @@ Requirements: JDK 17, Android SDK 35. Open this folder in Android Studio, or:
 ./gradlew :align:test :data:testDebugUnitTest :playback:testDebugUnitTest :prepare:testDebugUnitTest :japanese:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 ```
 
+For a release build — signing, the launcher icon, and the list of what still stands between this
+and a store — see [RELEASING.md](RELEASING.md).
+
 ## What has been verified, and what has not
 
 - Warnings are errors in all five modules (`allWarningsAsErrors = true` in each module's

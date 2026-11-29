@@ -5,3 +5,14 @@ local.properties
 *.iml
 .kotlin/
 captures/
+
+# Release signing. The upload key and its passwords never enter version control: an upload key
+# cannot be regenerated, so losing control of it means losing the ability to update this app.
+# app/build.gradle.kts reads these from here or from the UTASYNC_* environment variables.
+keystore.properties
+*.jks
+*.keystore
+
+# Build artefacts, in case an APK or bundle is assembled outside build/.
+*.apk
+*.aab
