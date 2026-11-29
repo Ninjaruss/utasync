@@ -74,3 +74,10 @@ when you make a decision another session would otherwise re-litigate. The long p
 - Phase 0 arm D (Whisper known-text alignment) FAILS the gate's corpus column: 41% within
   250 ms against a required 85%, and on real songs 16 of 221 lines land over 2 s from a
   version-exact LRC with the reliability flag catching none of them (L62, ADR-0007).
+- The 16 kHz downsample feeding Whisper had no low-pass until 2026-11-29, so tones above
+  8 kHz folded into the voice band at full strength. A whole-number ratio does not save it
+  and the whole local corpus is 48 kHz. A box filter measured *worse* than no filter
+  (−15.8 dB vs −19.7 dB); the windowed sinc now shipped reaches −42.5 dB (L72).
+- No song in `benchmarks/sync` can certify an accuracy claim today: the one human-onsets
+  annotation is `draft` not `adjudicated`, akfg is `coarse-captions` (barred by ADR-0006),
+  and the rest are `unverified-lrc`, which rule 1 says is not truth (L72).

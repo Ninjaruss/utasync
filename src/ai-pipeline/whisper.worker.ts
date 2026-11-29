@@ -7,6 +7,7 @@ import { describeWorkerError } from './workerError'
 import { slimWhisperTranscript } from './whisperTranscript'
 import { planWindows, stitchChunkedResults, type WindowResult } from './whisperChunked'
 import { buildWhisperPrompt, type WhisperPromptPipeline } from './whisperPrompt'
+import { resampleTo16k } from './resampleTo16k'
 import type { AlignmentLanguage } from '../core/types'
 
 let asr: Awaited<ReturnType<typeof loadWhisperAsrPipeline>> | null = null
@@ -75,7 +76,7 @@ self.onmessage = async (e: MessageEvent) => {
         promptText?: string
       }
 
-      const resampled = sampleRate === 16000 ? audioData : resampleTo16k(audioData, sampleRate)
+      const resampled = resampleTo16k(audioData, sampleRate)
 
       const CHUNK_LENGTH_S = 30
       const STRIDE_LENGTH_S = 5
@@ -169,11 +170,4 @@ self.onmessage = async (e: MessageEvent) => {
   } catch (err) {
     self.postMessage({ type: 'error', payload: describeWorkerError(err) })
   }
-}
-
-function resampleTo16k(data: Float32Array, fromRate: number): Float32Array {
-  const ratio = fromRate / 16000
-  const out = new Float32Array(Math.floor(data.length / ratio))
-  for (let i = 0; i < out.length; i++) out[i] = data[Math.floor(i * ratio)]
-  return out
 }

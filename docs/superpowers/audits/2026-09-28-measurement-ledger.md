@@ -2376,3 +2376,75 @@ by accident, and it changes what the app can do with the song.
 **Reproduce:** `node experiments/draft-quality/fixtures.mjs <slug> <mp3> <title> [artist]`, then
 `sh experiments/draft-quality/run.sh <out>`, then `node experiments/draft-quality/score.mjs <out>`.
 Logs contain lyric text and stay outside the repository (rule 6).
+
+---
+
+### L72 — the 16 kHz downsample had no low-pass at all: fixed, and the first fix was worse than the bug
+
+- **Date:** 2026-11-29. **Instrument:** `scripts/resample-fidelity.mjs` (new) and
+  `tests/ai-pipeline/resampleTo16k.test.ts`. Recovered from the never-merged local branch
+  `isolate-vocals-nudge`.
+- **Question:** `resampleTo16k` took `data[floor(i * ratio)]` and filtered nothing. Whisper's
+  input is produced by this function on every transcription. How much does it damage the audio,
+  and does the box filter proposed on that branch fix it?
+- **Frame:** error against an ffmpeg windowed-sinc resample of the same file, in dB relative to
+  the reference's own level, over the six local mp3s. A **signal-fidelity** frame, deliberately:
+  it needs no truth and no model run, and it is stable across model and tuner changes.
+
+| song | rate | no filter (old) | box filter | windowed-sinc (shipped) |
+| --- | --- | --- | --- | --- |
+| veil | 48000 | −19.6 dB | −16.6 dB | **−42.8 dB** |
+| guitar | 48000 | −20.2 dB | −14.9 dB | **−43.7 dB** |
+| stranger | 48000 | −20.7 dB | −17.9 dB | **−44.8 dB** |
+| recollect | 48000 | −16.4 dB | −14.1 dB | **−39.2 dB** |
+| akfg | 48000 | −21.5 dB | −17.0 dB | **−43.5 dB** |
+| going-my-way | 48000 | −19.7 dB | −14.2 dB | **−40.7 dB** |
+| **mean** | | **−19.7 dB** | **−15.8 dB** | **−42.5 dB** |
+
+**The bug is real and large.** Tone response: with no filter, 9 kHz, 11 kHz, 15 kHz and 20 kHz
+tones all pass at **full amplitude** into 16 kHz output whose Nyquist is 8 kHz. That energy does
+not vanish, it reappears inside the voice band. Shipped, those same tones come through at −78 dB
+or below while 440 Hz–6 kHz stay flat to within 0.1%.
+
+**The whole-number ratio is not a reprieve, which is the part worth remembering.** The branch's
+commit message said 48 kHz sources were "unaffected-or-better". Every song in the corpus is
+48 kHz, ratio exactly 3, and decimating by 3 with no filter folds 8–24 kHz into 0–8 kHz. The
+response is identical at 44.1 kHz and 48 kHz.
+
+**The box filter from the branch measured WORSE than no filter at all — −15.8 dB against
+−19.7 dB, on all six songs.** It does suppress aliases, but a box is a bad low-pass: 3.8 dB down
+at 6 kHz, inside the band Whisper uses, while still leaving 9–15 dB of stopband. Against a correct
+resample the passband it destroys outweighs the aliases it removes. An area-weighted variant with
+fractional endpoints was also measured: better at 15 kHz (−23.1 vs −12.9 dB) and gentler on the
+passband, but *worse* at 11 kHz — a different filter, not a better one. Both were abandoned for a
+windowed sinc, which needs no such trade.
+
+**Constants, per rule 2.** `ZERO_CROSSINGS = 16`: error falls monotonically with filter length
+(4 → −30.2 dB, 8 → −35.5, 12 → −39.1, 16 → −42.8, 24 → −51.5, 32 → −73.8) at a cost linear in
+length (16 costs 1.9 s for a 219 s song in Node; Demucs already spends ~1.4× audio length). 16 is
+where it stops mattering: a 128 kb/s mp3 carries its own coding noise around −30 to −40 dB in
+band, so error below that is buried by the source. `CUTOFF = 0.95`: measured alternatives scored
+worse (0.90 → −34.1 dB, 0.98 → −37.9, 1.0 → −34.7), **but that comparison is confounded** — the
+reference uses 0.95 as well, so matching it is rewarded. Read it as a conventional 5% transition
+band the measurement does not contradict, not as an independently optimised value.
+
+**Instrument bug found and fixed before any verdict was recorded.** The first version reported
+≈−10 dB for *every* resampler, which is far too high for any of them and was the tell. ffmpeg's
+`-ac 1` downmix does not use the same scale as averaging the channels here — measured at 0.7033,
+near 1/√2 — and that gain mismatch alone swamped the difference being measured. mp3's 530–580
+sample encoder delay is a second trap: ffmpeg trims it, the decoder here need not, so a ±4-sample
+alignment search cannot find the offset. The scorer now divides out the least-squares gain and
+finds the delay by correlation over ±2048 samples.
+
+**What this does NOT establish.** It is not an alignment-accuracy claim. The branch's original
+figure (veil 0.042 → 0.583 of lines within 0.5 s) was scored against the `lrc-truth` fixtures,
+which are absent from this machine and which rule 1 calls not truth in any case. **No song in
+`benchmarks/sync` can certify an accuracy claim today:** `will-death-poetry`'s human onsets are
+status `draft`, not `adjudicated`; `akfg-first-take` is `coarse-captions`, which ADR-0006 bars;
+the other five are `unverified-lrc`. So the fix is argued from the signal, where the evidence is
+unambiguous, and the end-to-end effect is **unmeasured**. Adjudicating one annotation would make
+it measurable.
+
+**Reproduce:** `npx tsx scripts/resample-fidelity.mjs` (needs ffmpeg and the untracked mp3s in
+`public/e2e`), and `npx vitest run tests/ai-pipeline/resampleTo16k.test.ts` for the tone response.
+The instrument prints sample rates and decibels only, never lyric or transcript text (rule 6).
