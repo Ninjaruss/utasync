@@ -10,7 +10,8 @@ it is waiting on.
 | --- | --- |
 | `applicationId` | `net.ninjaruss.utasync` |
 | `versionCode` / `versionName` | `1` / `0.1.0` |
-| `minSdk` / `targetSdk` | 26 / **35** |
+| `minSdk` / `targetSdk` | 26 / 36 |
+| Toolchain | AGP 8.13.2, Kotlin 2.2.21, KSP 2.2.21-2.0.5, Gradle 8.14.8, Room 2.7.2 |
 | Release APK | 36 MB (the 36 MB Japanese dictionary seed dominates it) |
 | Release AAB | 35 MB |
 | R8 / resource shrinking | off, deliberately — see below |
@@ -71,15 +72,14 @@ the unsigned APK builds; with three of the four values, the build fails with the
 
 ### Blocking a Google Play release
 
-- **`targetSdk` is 35; Play has required 36 since 31 August 2026** for new apps and updates. This
-  is a submission-time check in Play Console, not a warning:
-  [target API level requirements](https://developer.android.com/google/play/requirements/target-sdk).
-  It is not a one-line edit. `compileSdk = 36` needs a newer AGP than the pinned 8.7.3, and
-  `gradle/libs.versions.toml` keeps AGP, Kotlin and KSP as a matched set (KSP must match Kotlin
-  exactly), so this is a toolchain bump with `allWarningsAsErrors = true` on in all six modules.
-  Android 16 also enforces edge-to-edge with no opt-out; `MainActivity` already calls
-  `enableEdgeToEdge()` and every screen is a `Scaffold`, so the groundwork is there, but it needs
-  looking at on a device rather than assuming.
+- **Edge-to-edge on Android 16 is unverified.** `targetSdk` is now 36, which Play has required
+  since 31 August 2026
+  ([target API level requirements](https://developer.android.com/google/play/requirements/target-sdk)).
+  Android 16 enforces edge-to-edge with no opt-out. `MainActivity` already calls
+  `enableEdgeToEdge()` and every screen is a `Scaffold`, so the groundwork is there and the build
+  is clean — but nobody has watched it draw on an API 36 device, and the installed emulator image
+  is API 35, where the enforcement does not apply. Until someone does, "it compiles" is all that
+  is known.
 - **Store listing assets**, which are uploads and not repository files: a 512×512 icon (render
   `public/icon.svg`), a 1024×500 feature graphic, and at least two phone screenshots.
 - **Data Safety form, content rating questionnaire, and target-audience declaration.** These are
