@@ -159,6 +159,20 @@ abstract class SongDao {
         replaceLines(songId, lines)
     }
 
+    /**
+     * Removes a song and everything keyed to it: its lines, its pins and its alignment runs all
+     * declare `onDelete = CASCADE`, so one statement takes the lot. The audio file itself is never
+     * touched — it is the user's own file, which this app only ever opened for reading.
+     *
+     * This is **not** a back door around the pin guarantee (ADR-0002), which is about a
+     * re-alignment silently overwriting a correction. Here the song itself is going, by the user's
+     * own explicit instruction, and leaving its pins behind would leave rows that point at a song
+     * that no longer exists. It must stay a user-initiated call: no automatic path may delete a
+     * song, because a song the user imported is not ours to tidy up.
+     */
+    @Query("DELETE FROM songs WHERE id = :id")
+    abstract suspend fun deleteSong(id: Long)
+
     @Insert
     abstract suspend fun insertRun(run: AlignmentRunEntity): Long
 }

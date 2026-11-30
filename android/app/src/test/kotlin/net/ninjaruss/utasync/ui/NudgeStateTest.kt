@@ -181,6 +181,9 @@ class NudgeStateTest {
         override suspend fun setPrepareState(id: Long, state: String) { otherWrites += "setPrepareState" }
         override suspend fun setTitleArtist(id: Long, title: String, artist: String) { otherWrites += "setTitleArtist" }
         override suspend fun setLyricsSource(id: Long, source: String) { otherWrites += "setLyricsSource" }
+        // Recorded like any other write, so the existing "no other row may be written" assertions
+        // also hold that nudging a line can never delete the song it belongs to.
+        override suspend fun deleteSong(id: Long) { otherWrites += "deleteSong" }
 
         val deletes = mutableListOf<Pair<Long, Int>>()
     }

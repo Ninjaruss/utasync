@@ -80,6 +80,10 @@ class PreparationTest {
             row = row.copy(lyricsSource = source)
         }
 
+        // Preparation is automatic: a lookup, a fit, an alignment. None of it may ever remove a
+        // song the user imported, so this fake refuses rather than recording.
+        override suspend fun deleteSong(id: Long) = error("preparation must never delete a song")
+
         override suspend fun setTitleArtist(id: Long, title: String, artist: String) {
             titleArtistWrites += title to artist
             row = row.copy(title = title, artist = artist)
