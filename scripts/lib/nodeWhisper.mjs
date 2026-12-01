@@ -5,6 +5,7 @@
  */
 import { pipeline, env } from '@huggingface/transformers'
 import { buildWhisperPrompt } from '../../src/ai-pipeline/whisperPrompt.ts'
+import { resampleTo16k } from '../../src/ai-pipeline/resampleTo16k.ts'
 
 env.allowLocalModels = false
 env.useBrowserCache = false
@@ -20,14 +21,6 @@ function getAsr(modelId) {
     asrPromises.set(modelId, pipeline('automatic-speech-recognition', modelId, { dtype: 'q8' }))
   }
   return asrPromises.get(modelId)
-}
-
-function resampleTo16k(data, fromRate) {
-  if (fromRate === 16000) return data
-  const ratio = fromRate / 16000
-  const out = new Float32Array(Math.floor(data.length / ratio))
-  for (let i = 0; i < out.length; i++) out[i] = data[Math.floor(i * ratio)]
-  return out
 }
 
 /** Same shape as src/ai-pipeline/whisperTranscriber.ts transcribeAudio. */
