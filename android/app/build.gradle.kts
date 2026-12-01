@@ -40,13 +40,13 @@ if (releaseSigningInputs.any { it != null } && !canSignRelease) {
 
 android {
     namespace = "net.ninjaruss.utasync"
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "net.ninjaruss.utasync"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
     }
