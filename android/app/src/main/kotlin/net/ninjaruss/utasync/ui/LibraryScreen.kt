@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,7 +47,7 @@ import net.ninjaruss.utasync.playback.PlayerConnection
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(dao: SongDao, onOpen: (Long) -> Unit) {
+fun LibraryScreen(dao: SongDao, onOpen: (Long) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val songs by dao.observeSongs().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -121,7 +122,19 @@ fun LibraryScreen(dao: SongDao, onOpen: (Long) -> Unit) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Utasync") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Utasync") },
+                // The app's settings hang off the library, because the library is where the app
+                // starts. They used to live at the bottom of a per-song Lyrics screen, so with
+                // an empty library -- a first run -- not one of them could be reached.
+                actions = {
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = { pickAudio.launch(arrayOf("audio/*")) }) {
                 Icon(Icons.Default.Add, contentDescription = "Add a song")
