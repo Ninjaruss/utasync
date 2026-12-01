@@ -25,10 +25,11 @@ experiment (`../experiments/phase0/`, ADR-0003).
 | `com.atilika.kuromoji:kuromoji-ipadic` | Apache 2.0 (Kuromoji), IPADIC's own terms (the bundled dictionary, NAIST) | keep the notices |
 | Vendored JMdict/EDICT, converted into the Room seed by `scripts/build-japanese-db.mjs` | CC BY-SA 4.0 (EDRDG) | **credit in the app**, not only in a file |
 
-The in-app credit is `DICTIONARY_ATTRIBUTION` in `app/.../ui/ReadingSetting.kt`, shown at the
-bottom of the Lyrics screen under the furigana control. A test holds it to naming each work and
-its licence, so it cannot be deleted quietly. Both dependencies were asked for and approved
-(CLAUDE.md rule 5), and both are F-Droid-clean.
+The in-app credit is `DICTIONARY_ATTRIBUTION` in `app/.../ui/ReadingSetting.kt`, shown under
+**Credits on the Settings screen** (it moved there from the Lyrics screen when the app-wide
+settings were split out). A test holds it to naming each work and its licence, so it cannot be
+deleted quietly. Both dependencies were asked for and approved (CLAUDE.md rule 5), and both are
+F-Droid-clean.
 
 ### What the readings do NOT claim
 
