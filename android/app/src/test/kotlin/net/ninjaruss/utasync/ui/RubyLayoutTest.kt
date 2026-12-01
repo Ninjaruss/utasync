@@ -109,3 +109,90 @@ class RubyLayoutTest {
         assertEquals(emptyList<List<WordInfo>>(), rubyRuns(emptyList(), maxWidth = 100f))
     }
 }
+
+/**
+ * The rule that stops a reading wider than its base from pushing the base characters apart.
+ *
+ * Seen on the emulator (2026-12-01): laid out as a column per word, ひかり over 光 made the one
+ * character 光 as wide as three kana, so a line read 「朝の 光 が窓に差し込む」 — with gaps where
+ * Japanese has none. Widths here are supplied, so these tests measure the rule and nothing about
+ * fonts or devices.
+ */
+class RubyOverhangTest {
+    /** A word's total footprint under the rule: what it will actually occupy in the row. */
+    private fun footprint(base: List<Float>, ruby: List<Float>): List<Float> =
+        rubyOverhangs(base, ruby).mapIndexed { i, o -> o.left + base[i] + o.right }
+
+    @Test fun `a wide reading hangs over the kana beside it instead of widening its base`() {
+        // 「朝の光が」 at the real proportions: a full-width character is 30 and ruby is drawn at
+        // half size, so a kana above is 15. 光 read ひかり wants 45 and its base is 30; の and が
+        // each have 15 to lend, which covers the 7.5 it overshoots on each side.
+        val base = listOf(30f, 30f, 30f, 30f)
+        val ruby = listOf(30f, 0f, 45f, 0f)
+        // Every character keeps exactly one character of width: the gaps are gone.
+        assertEquals(listOf(30f, 30f, 30f, 30f), footprint(base, ruby))
+    }
+
+    @Test fun `what no neighbour can lend, the word still claims for itself`() {
+        // Both sides are themselves full, so there is nothing to borrow and the word keeps the
+        // old behaviour. The worst case is what we had, never a clipped reading.
+        val base = listOf(10f, 10f, 10f)
+        val ruby = listOf(10f, 40f, 10f)
+        assertEquals(listOf(10f, 40f, 10f), footprint(base, ruby))
+    }
+
+    @Test fun `a reading too wide even for its neighbours still shrinks the gap it leaves`() {
+        // 60 over a 30 base with only 10-wide neighbours: 5 a side is all there is to borrow, so
+        // the word still takes 50. Less than the 60 it used to take, and never more.
+        val base = listOf(10f, 30f, 10f)
+        val ruby = listOf(0f, 60f, 0f)
+        assertEquals(listOf(10f, 50f, 10f), footprint(base, ruby))
+    }
+
+    @Test fun `a word at the start or end of the row lends from nobody`() {
+        // This is what keeps the first and last word of a row on screen rather than half off it.
+        val base = listOf(10f, 10f)
+        val ruby = listOf(30f, 0f)
+        val overhangs = rubyOverhangs(base, ruby)
+        // Nothing to the left, so the whole left overshoot is the word's own width.
+        assertEquals(10f, overhangs[0].left, 1e-4f)
+        // The kana to the right lends half of itself, which covers the 10 needed only up to 5.
+        assertEquals(5f, overhangs[0].right, 1e-4f)
+    }
+
+    @Test fun `two long readings side by side never reach into each other`() {
+        // Each needs 10 a side and neither has slack, so both keep their full width: the readings
+        // meet exactly, and nothing overlaps.
+        val base = listOf(10f, 10f)
+        val ruby = listOf(30f, 30f)
+        assertEquals(listOf(30f, 30f), footprint(base, ruby))
+    }
+
+    @Test fun `a word never reaches over more than the convention allows`() {
+        // A huge neighbour does not become a licence to hang a reading halfway across the line.
+        val base = listOf(10f, 1000f)
+        val ruby = listOf(200f, 0f)
+        // Needs 95 a side; the right neighbour may lend 500, capped by the convention at 500.
+        val overhangs = rubyOverhangs(base, ruby, maxLendFraction = 0.05f)
+        // 5% of 1000 is 50, so 45 of the 95 is still the word's own.
+        assertEquals(45f, overhangs[0].right, 1e-4f)
+    }
+
+    @Test fun `a word whose reading fits inside its base takes no extra room`() {
+        assertEquals(listOf(RubyOverhang(0f, 0f), RubyOverhang(0f, 0f)), rubyOverhangs(listOf(30f, 30f), listOf(10f, 0f)))
+    }
+
+    @Test fun `a row never comes out wider than the breaking assumed`() {
+        // rubyRuns breaks on the wider of base and ruby; if a word could ever occupy more than
+        // that, a row would overflow the screen. It must hold for every shape of line.
+        val base = listOf(10f, 30f, 5f, 80f, 12f)
+        val ruby = listOf(60f, 0f, 40f, 20f, 0f)
+        footprint(base, ruby).forEachIndexed { i, width ->
+            assertTrue("word $i: $width", width <= maxOf(base[i], ruby[i]) + 1e-4f)
+        }
+    }
+
+    @Test fun `an empty line has no words to place`() {
+        assertEquals(emptyList<RubyOverhang>(), rubyOverhangs(emptyList(), emptyList()))
+    }
+}

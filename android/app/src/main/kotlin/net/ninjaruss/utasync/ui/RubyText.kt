@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.layout.Layout
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,9 +21,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
 import net.ninjaruss.utasync.japanese.WordInfo
+import kotlin.math.roundToInt
 
 /**
  * Ruby is drawn at half the base font size. The conventional ratio, not a measured one, which is
@@ -76,6 +79,72 @@ fun rubyRuns(
     }
     runs += current
     return runs
+}
+
+/**
+ * The share of a neighbouring word's base that a wider ruby may reach over, per side.
+ *
+ * A typographic convention, not a measured one — the same standing as [RUBY_SCALE], and for the
+ * same reason it is a parameter of [rubyOverhangs] rather than a constant read inside it
+ * (CLAUDE.md rule 2). Japanese typesetting lets a long reading hang over the characters beside its
+ * own; half a neighbour is the usual limit, and it is what stops a three-kana reading from
+ * swallowing the particle next to it.
+ */
+const val MAX_RUBY_LEND: Float = 0.5f
+
+/** How far one word's ruby reaches past its own base, per side, in the caller's unit. */
+data class RubyOverhang(val left: Float, val right: Float)
+
+/**
+ * How far each word's ruby may hang over its neighbours, so that a reading wider than its base
+ * does not push the base characters apart.
+ *
+ * **This is the fix for the thing that made the lyric line look wrong.** Laid out as a plain
+ * column per word, a word is as wide as the wider of its base and its ruby, so ひかり over 光 made
+ * the single character 光 occupy three kana of width and the line read as 「朝の 光 が窓に…」, with
+ * gaps where Japanese has none. Every real typesetter instead lets the reading overhang the
+ * characters on either side.
+ *
+ * A word may only reach over what its neighbour is not using: a neighbour with no ruby lends up to
+ * [maxLendFraction] of its base, and a neighbour with its own ruby lends only the slack that ruby
+ * leaves, so two long readings side by side never collide. **A word at the start or end of its run
+ * lends from nobody**, which is what keeps the first and last word of a row on screen. Whatever a
+ * word cannot borrow it claims for itself, exactly as before, so the worst case is the old layout
+ * rather than a clipped reading.
+ *
+ * Widths are in whatever unit the caller measured in, and both lists are indexed by position in
+ * the run. [rubyWidths] is 0 for a word with no reading. Pure, so the rule can be read and tested
+ * without a device — which matters, because nothing in CI renders anything.
+ */
+fun rubyOverhangs(
+    baseWidths: List<Float>,
+    rubyWidths: List<Float>,
+    maxLendFraction: Float = MAX_RUBY_LEND,
+): List<RubyOverhang> {
+    require(baseWidths.size == rubyWidths.size) { "one ruby width per base width" }
+
+    /** What the word at [j] can lend on ONE side, or 0 when there is no such word. */
+    fun lendable(j: Int): Float {
+        val base = baseWidths.getOrNull(j) ?: return 0f
+        val ruby = rubyWidths[j]
+        // A word with no reading has its whole base free; one with a reading keeps what its own
+        // ruby needs. Either way the convention caps how far anything may reach.
+        val free = if (ruby <= 0f) base else maxOf(0f, (base - ruby) / 2f)
+        return minOf(base * maxLendFraction, free)
+    }
+
+    return baseWidths.indices.map { i ->
+        // Ruby is centred over its base, so it overshoots by half the difference on each side.
+        val need = maxOf(0f, (rubyWidths[i] - baseWidths[i]) / 2f)
+        if (need == 0f) {
+            RubyOverhang(0f, 0f)
+        } else {
+            RubyOverhang(
+                left = maxOf(0f, need - lendable(i - 1)),
+                right = maxOf(0f, need - lendable(i + 1)),
+            )
+        }
+    }
 }
 
 /**
@@ -178,25 +247,39 @@ fun RubyText(
         // nothing is converted and nothing depends on sp being additive (see rubyRuns).
         val maxWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE
         val bases = remember(words) { words.indices.map { spacedBase(words, it) } }
-        val runs = remember(words, bases, baseStyle, rubyScale, maxWidthPx, density) {
-            val widths = words.indices.map { i ->
-                val base = measurer.measure(bases[i], baseStyle).size.width
-                val ruby = words[i].ruby?.reading?.let { measurer.measure(it, rubyStyle).size.width } ?: 0
-                maxOf(base, ruby).toFloat()
+        val measured = remember(words, bases, baseStyle, rubyScale, maxWidthPx, density) {
+            val baseWidths = words.indices.map { measurer.measure(bases[it], baseStyle).size.width.toFloat() }
+            val rubyWidths = words.indices.map { i ->
+                words[i].ruby?.reading?.let { measurer.measure(it, rubyStyle).size.width.toFloat() } ?: 0f
             }
-            rubyRuns(words, maxWidthPx) { widths[it] }
+            // Breaking still uses the word's FULL footprint, the wider of base and ruby, even
+            // though a word now usually occupies less than that. Overhang depends on a word's
+            // neighbours and neighbours depend on where the row breaks, so deciding the break from
+            // the overhung widths would be circular. The full footprint is the safe side of that:
+            // a row can only come out narrower than the breaking assumed, never wider, so nothing
+            // can be pushed off the edge. A long line may wrap a few pixels earlier than it must.
+            val runs = rubyRuns(words, maxWidthPx) { maxOf(baseWidths[it], rubyWidths[it]) }
+            Triple(runs, baseWidths, rubyWidths)
         }
+        val (runs, baseWidths, rubyWidths) = measured
 
         Column {
             var index = 0
             runs.forEach { run ->
                 val withRuby = runHasRuby(run)
+                val first = index
+                // Per run, not per line: a word at the edge of a ROW has no neighbour to reach
+                // over, whichever row that is.
+                val overhangs = rubyOverhangs(
+                    baseWidths.subList(first, first + run.size),
+                    rubyWidths.subList(first, first + run.size),
+                )
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Start) {
-                    run.forEach { word ->
+                    run.forEachIndexed { inRun, word ->
                         val i = index++
                         val lookUp = tappable && isJapanese(word.token.surface)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        RubyWord(
+                            overhang = overhangs[inRun],
                             modifier = if (lookUp) {
                                 Modifier.combinedClickable(
                                     onClickLabel = "Look up this word",
@@ -207,25 +290,73 @@ fun RubyText(
                             } else {
                                 Modifier
                             },
-                        ) {
                             // An empty ruby for a kana word keeps the run's bases on one baseline.
-                            if (withRuby) {
-                                Text(
-                                    text = word.ruby?.reading.orEmpty(),
-                                    style = rubyStyle,
-                                    textAlign = TextAlign.Center,
-                                    color = if (word.ruby?.isAmbiguous == true) ambiguousColor else Color.Unspecified,
-                                    // Marked two ways, because colour alone is not a mark: a word
-                                    // whose reading the data does not pin down is underlined too.
-                                    textDecoration = if (word.ruby?.isAmbiguous == true) TextDecoration.Underline else null,
-                                    modifier = Modifier.clearAndSetSemantics { },
-                                )
-                            }
-                            Text(bases[i], style = baseStyle)
-                        }
+                            ruby = if (!withRuby) {
+                                null
+                            } else {
+                                {
+                                    Text(
+                                        text = word.ruby?.reading.orEmpty(),
+                                        style = rubyStyle,
+                                        textAlign = TextAlign.Center,
+                                        color = if (word.ruby?.isAmbiguous == true) ambiguousColor else Color.Unspecified,
+                                        // Marked two ways, because colour alone is not a mark: a
+                                        // word whose reading the data does not pin down is
+                                        // underlined too.
+                                        textDecoration = if (word.ruby?.isAmbiguous == true) TextDecoration.Underline else null,
+                                        modifier = Modifier.clearAndSetSemantics { },
+                                    )
+                                }
+                            },
+                            base = { Text(bases[i], style = baseStyle) },
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * One word: its reading centred over its base, and free to hang over the words beside it.
+ *
+ * The word takes up its BASE width plus only the overhang it could not borrow ([rubyOverhangs]),
+ * so a reading wider than its base no longer pushes the base characters apart. The reading is
+ * placed from that same box and is simply allowed to fall outside it — Compose does not clip
+ * unless asked, so the part that overhangs draws over the neighbour's spare room, which is
+ * precisely the room [rubyOverhangs] checked was there.
+ *
+ * A plain `Column` cannot do this: it is as wide as its widest child, which is the whole problem.
+ */
+@Composable
+private fun RubyWord(
+    overhang: RubyOverhang,
+    modifier: Modifier,
+    ruby: (@Composable () -> Unit)?,
+    base: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            ruby?.invoke()
+            base()
+        },
+    ) { measurables, constraints ->
+        // Measured unbounded: a reading is allowed to be wider than the box it is placed from,
+        // and measuring it against the box would wrap or ellipsise it instead.
+        val loose = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+        val hasRuby = measurables.size > 1
+        val rubyPlaceable = if (hasRuby) measurables[0].measure(loose) else null
+        val basePlaceable = measurables.last().measure(loose)
+
+        val left = overhang.left.roundToInt()
+        val width = left + basePlaceable.width + overhang.right.roundToInt()
+        val rubyHeight = rubyPlaceable?.height ?: 0
+        layout(width, rubyHeight + basePlaceable.height) {
+            // Centred on the base, which is what makes the x negative when the reading is the
+            // wider of the two and the neighbour lent the room.
+            rubyPlaceable?.place(left + (basePlaceable.width - rubyPlaceable.width) / 2, 0)
+            basePlaceable.place(left, rubyHeight)
         }
     }
 }
