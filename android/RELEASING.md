@@ -131,7 +131,8 @@ policy violation.
 ## Licence obligations that must survive into the release
 
 `:japanese` bundles JMdict/EDICT (CC BY-SA 4.0), which requires credit **in the app**, not only in
-a file. That credit is `DICTIONARY_ATTRIBUTION` in `app/.../ui/ReadingSetting.kt`, shown at the
-bottom of the Lyrics screen, and a test holds it to naming each work and its licence. Kuromoji
+a file. That credit is `DICTIONARY_ATTRIBUTION` in `app/.../ui/ReadingSetting.kt`, shown under
+**Credits on the Settings screen** (it moved there from the Lyrics screen when the app-wide
+settings were split out), and a test holds it to naming each work and its licence. Kuromoji
 (Apache 2.0) and its IPADIC dictionary need their notices kept. Do not strip either in the name of
 APK size.

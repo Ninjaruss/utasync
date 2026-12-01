@@ -200,6 +200,7 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     var nudging by rememberSaveable { mutableStateOf<Int?>(null) }
     var tapping by rememberSaveable { mutableStateOf(false) }
     var sourcing by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     // "Fix timing": a tap on a line re-times THAT line and nothing else. The missing middle
     // between nudging one line through its own screen (three actions, ledger L70) and tapping
     // the whole song from line 0, which is all TapSession can do.
@@ -286,10 +287,10 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     // main thread; a line that has not come back yet draws as plain text (see LineWordsCache).
     val app = context.applicationContext as UtasyncApplication
     val readingSetting = remember(app) { ReadingSetting(app) }
-    // Re-read when the lyrics screen closes, because the control lives there: a mode chosen there
-    // must be in force when the player comes back, without restarting the app.
+    // Re-read when the settings screen closes, because the control lives there now: a mode
+    // chosen there must be in force when the player comes back, without restarting the app.
     var readingMode by remember { mutableStateOf(readingSetting.mode) }
-    LaunchedEffect(sourcing) { if (!sourcing) readingMode = readingSetting.mode }
+    LaunchedEffect(settingsOpen) { if (!settingsOpen) readingMode = readingSetting.mode }
     // A new cache per mode: the analysed lines hold the ruby the old mode produced, and OFF
     // produces none at all, so keeping them would leave furigana on screen after switching off.
     val wordsCache = remember(app, readingMode) { LineWordsCache({ app.analyzer() }, readingMode) }
@@ -361,6 +362,14 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
         return
     }
 
+    // Reached from the overflow, so the furigana control is still one tap from the lyrics it
+    // changes even though the setting itself no longer lives on a per-song screen.
+    if (settingsOpen) {
+        BackHandler { settingsOpen = false }
+        SettingsScreen(onDone = { settingsOpen = false })
+        return
+    }
+
     if (sourcing) {
         BackHandler { sourcing = false }
         LyricsSourceScreen(
@@ -406,6 +415,13 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                                 onClick = {
                                     menuOpen = false
                                     sheetLineIndex = activeLine?.lineIndex
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                onClick = {
+                                    menuOpen = false
+                                    settingsOpen = true
                                 },
                             )
                             DropdownMenuItem(

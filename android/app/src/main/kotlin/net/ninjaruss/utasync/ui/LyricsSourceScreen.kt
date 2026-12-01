@@ -8,11 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,9 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -54,8 +48,6 @@ import net.ninjaruss.utasync.align.sheetFrom
 import net.ninjaruss.utasync.align.splitPastedLyrics
 import net.ninjaruss.utasync.data.PrepareState
 import net.ninjaruss.utasync.data.SongDao
-import net.ninjaruss.utasync.japanese.ReadingMode
-import net.ninjaruss.utasync.prepare.FetchSetting
 import net.ninjaruss.utasync.prepare.LookupOutcome
 import net.ninjaruss.utasync.prepare.Lrclib
 import net.ninjaruss.utasync.prepare.LrclibTrack
@@ -99,11 +91,6 @@ internal fun stateAfterInterruption(change: SheetChange, cancelled: Boolean): St
 fun LyricsSourceScreen(songId: Long, dao: SongDao, lrclib: Lrclib, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val fetchSetting = remember { FetchSetting(context) }
-    var autoLookup by remember { mutableStateOf(fetchSetting.enabled) }
-    val readingSetting = remember { ReadingSetting(context) }
-    var readingMode by remember { mutableStateOf(readingSetting.mode) }
-
     var candidates by remember { mutableStateOf<List<LrclibTrack>>(emptyList()) }
     // The file's own length, so a candidate's length can be shown as a difference from it rather
     // than as a number the user has to compare in their head. Null until read, and null for a
@@ -254,18 +241,10 @@ fun LyricsSourceScreen(songId: Long, dao: SongDao, lrclib: Lrclib, onDone: () ->
             Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Look up lyrics automatically", Modifier.weight(1f))
-                Switch(
-                    checked = autoLookup,
-                    onCheckedChange = { autoLookup = it; fetchSetting.enabled = it },
-                )
-            }
-            Text(
-                "Searching below and pasting work whether this is on or off.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            HorizontalDivider()
+            // This screen is now one job: give THIS song its words. Automatic lookup, furigana
+            // and the dictionary credit were app-wide preferences sitting at the bottom of it,
+            // and they live on the Settings screen, which the library and the player both reach.
+            // Searching here works whether automatic lookup is on or off, and always did.
 
             // Above the search on purpose: this is the text the search is made of. Until now
             // there was no way to correct it anywhere in the app, and for a file with no embedded
@@ -356,42 +335,6 @@ fun LyricsSourceScreen(songId: Long, dao: SongDao, lrclib: Lrclib, onDone: () ->
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Import an .lrc file") }
-            HorizontalDivider()
-
-            // One control, three states (spec 7 item 9) -- not a switch for furigana and another
-            // for which reading. It sits below the lyric actions on purpose: this screen is for
-            // giving a song its words, and the reading is a preference, not a step.
-            Text("Furigana", style = MaterialTheme.typography.titleMedium)
-            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                ReadingMode.entries.forEach { mode ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = readingMode == mode,
-                                role = Role.RadioButton,
-                                // The whole row, so the label is the target and not just the dot.
-                                onClick = { readingMode = mode; readingSetting.mode = mode },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // onClick = null: the row above owns the click, and the button must not
-                        // announce itself as a second target to a screen reader.
-                        RadioButton(selected = readingMode == mode, onClick = null)
-                        Text(readingModeLabel(mode), Modifier.padding(start = 8.dp))
-                    }
-                }
-            }
-            // Always shown, not only under the sung state: someone has to be able to read what
-            // that state does BEFORE choosing it.
-            Text(SUNG_READING_CAVEAT, style = MaterialTheme.typography.bodySmall)
-            HorizontalDivider()
-
-            // In the app, not only in a file: CC BY-SA requires it (spec section 5).
-            DICTIONARY_ATTRIBUTION.forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }
