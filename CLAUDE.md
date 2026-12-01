@@ -74,6 +74,11 @@ when you make a decision another session would otherwise re-litigate. The long p
 - Phase 0 arm D (Whisper known-text alignment) FAILS the gate's corpus column: 41% within
   250 ms against a required 85%, and on real songs 16 of 221 lines land over 2 s from a
   version-exact LRC with the reliability flag catching none of them (L62, ADR-0007).
+- Phase 0 arm C (CTC forced alignment over the known lyrics) also FAILS its gate, on the tail:
+  p90 4.69 s against 2.5 s. But its p50 is 0.056 s where arm A measures 3.69 s on the same
+  material, so **the error here is transcription-dominated, not timing-dominated**, and a
+  gap-anchored line-start read-out cut its worst line from 12.19 s to 1.59 s and flagged 6 of 6
+  bad lines with no false alarm (L60, L61). Nothing ships: no CTC model with a usable licence.
 - The 16 kHz downsample feeding Whisper had no low-pass until 2026-11-29, so tones above
   8 kHz folded into the voice band at full strength. A whole-number ratio does not save it
   and the whole local corpus is 48 kHz. A box filter measured *worse* than no filter

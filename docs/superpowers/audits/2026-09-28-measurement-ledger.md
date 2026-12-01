@@ -1893,13 +1893,115 @@ expectation.
 **Reproduce:** `cd android && ./gradlew --rerun-tasks :japanese:testDebugUnitTest`. The counts are
 committed in `japanese/src/test/resources/audit-baseline.json`, and `right` is a two-sided ratchet:
 a fall is a regression, a rise must be recorded by editing that file.
+### L60 — arm C (CTC forced alignment over the known lyrics) FAILS its gate on the tail, with p50 0.056 s (MEASURED)
+
+- **What:** the first run of phase 0 arm C, which `experiments/phase0/README.md` had listed as
+  `not run` since the corpus was built. Gate and the split it froze were pre-registered before the
+  first run in `experiments/phase0/spikes/2026-11-23-arm-c-ctc-forced-alignment.md`; the arm was
+  frozen at commit `afc620c` and the evaluation split scored once.
+- **Verdict: FAIL.** Clause 2 (p90 ≤ 2.5 s) not met.
+
+  | Split | Lines | p50 | p90 | worst | ≤250 ms | missing |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | development (medleys 01–06) | 36 | 0.100 s | 1.012 s | 5.815 s | 26/36 | 0 |
+  | evaluation (medleys 07–17) | 64 | **0.056 s** | **4.691 s** | 12.861 s | **54/64 (84%)** | 0 |
+
+- **What it nonetheless establishes:** p50 0.056 s against arm A's 3.69 s on the same PJS material
+  (L48) is a factor of ~66, and 84% of lines within 250 ms is a point short of what ADR-0003's
+  product gate asks. ADR-0003's premise — that known-text alignment is the right frame — is
+  supported, and the corollary is that **this project's measured error has been dominated by
+  transcription, not timing**. Arm C never transcribes: it is given the words and only places them.
+- **Why it failed, and it is narrow:** not a cascade. Every failing line sits between neighbours
+  accurate to 0.0–0.1 s. One or two **leading tokens latch early into the preceding silence while
+  every later token of the same line is correct** — medley-14 line 1: truth 22.50, tokens
+  `[13.50, 22.92, 23.16, …]`; medley-11 line 1: truth 35.09, tokens `[22.28, 22.48, 35.50, …]`.
+  6 of 7 evaluation failures are early, by 5.5–12.9 s. Kana length does not separate failing lines
+  from good ones (46.9 vs 47.6 mean).
+- **A falsified guess of mine, recorded so it is not re-made:** I expected the detector to be "the
+  gap between token 1 and token 2 is large". The development split refutes it — medley-05 line 2
+  latched **two** tokens early together (`[23.76, 23.88, 29.68, …]`), so that gap is a normal
+  0.12 s. Any detector must use the largest gap among a line's leading tokens, not the first gap.
+- **Not every failure fits the signature:** medley-05 line 4 is 2.00 s *late* with no leading-gap
+  pattern (`[72.50, 72.62, 72.82, …]`, truth 70.50). A read-out fix would not address it.
+- **What it does NOT license:** nothing ships. The model (`juujika/wav2vec2-japanese-hiragana-onnx`)
+  **states no licence**, and MMS is CC-BY-NC, so arm C was and remains a ceiling, exactly as the
+  phase 0 README always described it. The only Apache-2.0 candidate
+  (`facebook/wav2vec2-xlsr-53-espeak-cv-ft`) is torch-only; converting it is a new dependency and
+  an "ask first" under CLAUDE.md rule 5.
+- **The evaluation split is now contaminated for a read-out fix.** Diagnosing the failure meant
+  looking at the seven failing eval lines. A variant tuned against them and scored on medleys
+  07–17 would be tuned on its own test set. A follow-up must use untouched material
+  (`.cache/jamendo`, or medleys rebuilt at a different `--per`).
+- **Also measured:** 0.3–0.7× realtime on CPU, fp32, no GPU — cheaper than the Whisper arms it
+  beats on p50.
+- **Reproduce:** `node experiments/phase0/armCChecks.mjs` (14 checks on posteriors whose answer is
+  known by construction), then `node experiments/phase0/armC.mjs --split development` and
+  `--split evaluation`. Needs `.cache/pjs` built per the phase 0 README and network for the model
+  on first run. Prints line indices, times and kana lengths only, never lyric text.
+
+### L61 — a gap-anchored line-start read-out removes arm C's whole tail: worst 12.19 s → 1.59 s, 6 lines fixed, 0 harmed (MEASURED)
+
+- **What:** the follow-up to L60's failure. Arm C read a line's start off its FIRST token, which
+  L60 measured as the least reliable token in the line. The variant instead discards leading tokens
+  separated from the line's body by a gap far larger than the line's own token rate. It is a pure
+  function of the times the aligner already returned — **no truth, no audio, no model** — in
+  `experiments/phase0/lineStart.mjs`. Gate pre-registered before the first run in
+  `experiments/phase0/spikes/2026-11-23-arm-c-line-start-readout.md`, frozen at `850ed2e`.
+- **Verdict: PASS**, on 25 freshly regrouped medleys (`--per 4`, never aligned before), 100 lines.
+  Baseline and variant are two read-outs of the SAME alignment, so the pair is exact.
+
+  | read-out | p50 | p90 | worst | mean | ≤250 ms | ≤2 s |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | first token (baseline) | 0.072 s | 0.857 s | 12.186 s | 0.690 s | 82/100 | 94/100 |
+  | **gap-anchored** | **0.067 s** | **0.357 s** | **1.588 s** | **0.152 s** | **85/100** | **100/100** |
+
+- **The paired result, which is what carries it:** 6 of 100 lines moved, **all 6 improved, none
+  got worse**; lines over 2 s went 6 → 0; the worst line went 12.19 s → 0.39 s.
+- **Thresholds (CLAUDE.md rule 2), measured on canonical medleys 01–06 only:** `ABS_MIN` 3.0 s,
+  `K` 3, `RATIO` 4. My first guesses (`ABS_MIN` 0.75 s, `K` 5) fixed the one development latch and
+  **broke two lines that were already right** — medley-04 line 2 (0.01 s → 2.66 s) and medley-06
+  line 4 (0.09 s → 2.15 s) — whose leading tokens are separated by a 1.82 s and a 0.78 s breath.
+  Development separates the populations cleanly: benign within-line pauses up to **1.82 s**, the
+  latch at **5.80 s**. 3.0 s sits between them with ~1.6× margin below and ~1.9× above. Reproduce
+  by running `--split development` with the constants changed; both regressions are pinned as
+  checks in `lineStartChecks.mjs` that must NOT fire.
+- **A flaw in my own gate, recorded so the next one is better:** clause 1 (p90 ≤ 2.5 s) **did not
+  discriminate**. The baseline's p90 on this material is 0.857 s, so the clause would have passed
+  unmodified arm C too. I calibrated 2.5 s against L60's evaluation p90 of 4.691 s without noticing
+  that `--per 4` puts four lines in a medley: 6 bad lines in 100 is the 94th percentile, invisible
+  to a p90. Calibrate a gate against the material it will be scored on.
+- **A second design error, found on a synthetic edge case:** estimating the line's rate from ALL its
+  gaps makes the test eat itself — a two-token line has one gap, so that gap IS the median,
+  `RATIO × m` is enormous, and a 25 s leap between a line's only two tokens reads as normal. The
+  rate is now taken from the body, past the window being judged; with no body, only the floor.
+- **The flag is free and, here, exact:** 6 lines flagged, all 6 with a baseline error over 2 s, zero
+  false alarms, and no line over 2 s unflagged. Reported, not gated — 100 lines cannot support a
+  precision claim, and a detector measured against one development latch should be expected to
+  flatter itself here.
+- **Against ADR-0003's shape** (reported only; PJS medleys are not the gate's material): **85/100
+  within 250 ms**, which meets the ≥85% clause exactly, but **3 unflagged lines over 1 s** where
+  ADR-0003 asks for none (1.14 s, 1.10 s, 1.59 s). That is now the obstacle, and it is a different
+  one: the latch was detectable from the token times alone; these are not.
+- **What it does NOT change:** arm C's own gate stays FAILED (L60) — this variant was not scored on
+  the contaminated medleys 07–17 and cannot re-pass it. Nothing ships: the model states no licence.
+  The material is a re-roll of the same 100 PJS recordings, not an independent corpus.
+- **Also fixed, because this spike needed it:** `buildCorpus.mjs` gains `--ann-dir` and `--tag`.
+  Medley ids are positional, so a `--per 4` run would have **silently overwritten the 17 committed
+  truth annotations** the canonical corpus is scored against. The README documented only the
+  orphans such a run leaves behind. Verified: the committed annotations are byte-identical after
+  the rebuild.
+- **Reproduce:** `node experiments/phase0/lineStartChecks.mjs`, then build the fresh material with
+  `--per 4 --tag per4 --out .cache/pjs-per4 --ann-dir .cache/pjs-per4/annotations` and score it with
+  `node experiments/phase0/armC.mjs --all --manifest .cache/pjs-per4/manifest.json`.
+
 ### L62 — arm D fails the corpus-onsets column, and the same failure is visible on real songs (MEASURED)
 
 - **Date:** 2026-11-25. **Instruments:** `experiments/phase0/score.mjs` (the pre-registered gate)
   and `experiments/phase0/lrcScreen.mjs` (a screen, not a gate). Runs in `.cache/phase0/runs`
   (local: they contain lyric text).
-- **Id note:** parked at L62. L43–L58 are claimed by open branches and L60/L61 by the Arm C
-  branch; ids are assigned at merge.
+- **Id note:** parked at L62. L43–L58 are claimed by open branches; ids are assigned at merge.
+  L60/L61 are the Arm C entries, which are now above rather than on a branch — that branch was
+  archived as the tag `archive/experiment/phase0-arm-c` on 2026-12-01 and deleted.
 
 **1. The corpus-onsets column of the ADR-0003 gate: NOT MET.** 25 PJS medleys at `--per 4`
 (`.cache/pjs-per4`), already carrying `corpus-onsets` annotations (adjudicated, blind,
