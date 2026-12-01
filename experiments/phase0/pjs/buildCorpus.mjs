@@ -5,6 +5,11 @@
  * pass needed: every PJS song is one sung sentence recorded solo, so its onset is measurable.
  *
  *   node experiments/phase0/pjs/buildCorpus.mjs <path to extracted PJS folder> [--per 6] [--bed <wav>] [--bed-db -6]
+ *       [--out .cache/pjs] [--ann-dir experiments/phase0/pjs/annotations] [--tag <name>]
+ *
+ * Medley ids are POSITIONAL (pjs-medley-NN), so a run with a different --per renumbers them and
+ * overwrites the annotations of whatever is already in --ann-dir. Use --ann-dir and/or --tag for
+ * an exploratory regrouping, or it will clobber the committed corpus.
  *
  * For each group of --per songs it writes a "medley": the sentences concatenated with known
  * gaps, one lyric line per sentence. Outputs (all local, under .cache/pjs/):
@@ -39,7 +44,14 @@ const PER = Number(opt('--per', '6'))
 const BED = opt('--bed', '')
 const BED_DB = Number(opt('--bed-db', '-6'))
 const OUT = resolve(root, opt('--out', '.cache/pjs'))
-const ANN_DIR = join(root, 'experiments/phase0/pjs/annotations')
+// Where the hash-only truth goes. Default is the committed corpus directory. A run with a
+// different --per renumbers the medleys and so OVERWRITES the committed annotations of the
+// canonical corpus (the ids are positional: pjs-medley-NN). That is destructive and silent, and
+// the README only warned about the orphans it leaves behind. --ann-dir sends a run's truth
+// somewhere else, so an exploratory regrouping cannot clobber the corpus everything else scores
+// against. --tag additionally suffixes the ids, so two sets never collide in one directory.
+const ANN_DIR = resolve(root, opt('--ann-dir', 'experiments/phase0/pjs/annotations'))
+const TAG = opt('--tag', '')
 if (!src || !existsSync(src)) { console.error('usage: buildCorpus.mjs <PJS folder> [--per 6] [--bed file.wav]'); process.exit(2) }
 
 const SR = 16000
@@ -134,7 +146,7 @@ for (let g = 0; g * PER < songs.length; g++) {
   for (const v of mix) peak = Math.max(peak, Math.abs(v))
   if (peak > 0.99) for (let i = 0; i < mix.length; i++) mix[i] *= 0.99 / peak
 
-  const id = `pjs-medley-${String(g + 1).padStart(2, '0')}${bed ? '-bed' : ''}`
+  const id = `pjs-medley-${String(g + 1).padStart(2, '0')}${bed ? '-bed' : ''}${TAG ? `-${TAG}` : ''}`
   const truthPath = join(ANN_DIR, `${id}.json`)
   annotationFileToCheck(truthPath) // before any output: never replace truth that is not corpus-onsets
   const wavPath = join(OUT, `${id}.wav`)
@@ -173,11 +185,17 @@ console.log(`wrote ${manifest.songs.length} medleys and ${join(OUT, 'manifest.js
 // Scoped to this run's own naming: a `--bed` run must not call the unaccompanied run's annotations
 // orphans, since the documented workflow builds both sets from two runs into two --out directories.
 const built = new Set(manifest.songs.map((s) => `${s.id}.json`))
-const mine = (f) => /-bed\.json$/.test(f) === !!bed
+// A run only speaks for annotations named the way IT names them: another run's --bed or --tag
+// set is not this run's orphan. This matches the exact id shape, anchored at both ends, because
+// a suffix test is not enough -- an untagged run's ".json" suffix also matches "...-per4.json",
+// so it would call a tagged run's files orphans and read as "the corpus is broken".
+const tagRe = TAG.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const idPattern = new RegExp(`^pjs-medley-\\d+${bed ? '-bed' : ''}${TAG ? `-${tagRe}` : ''}\\.json$`)
+const mine = (f) => idPattern.test(f)
 const orphans = (existsSync(ANN_DIR) ? readdirSync(ANN_DIR) : []).filter((f) => f.endsWith('.json') && mine(f) && !built.has(f)).sort()
 if (orphans.length) {
   console.warn(`\nWARNING: ${orphans.length} committed PJS annotation(s) were NOT written by this run:`)
-  for (const f of orphans) console.warn(`  - experiments/phase0/pjs/annotations/${f}`)
+  for (const f of orphans) console.warn(`  - ${join(ANN_DIR, f)}`)
   console.warn(`They are left over from an earlier ${bed ? '--bed ' : ''}build with a different --per.`)
   console.warn('No medley in this manifest matches them, so nothing can score them, yet corpus-ci counts')
   console.warn('them as PJS annotations. Delete them, or rebuild them with the options that made them.')

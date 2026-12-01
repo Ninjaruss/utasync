@@ -24,6 +24,20 @@ songs are over a second from the LRC and 16 are over two, **none flagged**, incl
 errors on guitar-loneliness, whose LRC is version-exact, and 12–13 s errors on veil, the
 cleanest LRC in the corpus. The repeated-chorus alibi was checked and does not cover them.
 
+**Arm C was also measured, and also failed** (L60, L61 — recorded after this ADR was drafted;
+the branch carrying them is now the tag `archive/experiment/phase0-arm-c`). It failed its own
+cheap screening gate on the same statistic, p90 4.69 s against a 2.5 s bar, and it was never run
+against the ADR-0003 gate at all, which needs accompanied medleys and blind human onsets that do
+not exist. So "neither passes" is the branch the decision rule selects, on both arms, measured.
+
+Two things from that run bear on **Reversal** below rather than on this decision. Arm C's p50 was
+0.056 s against arm A's 3.69 s on identical material, which supports ADR-0003's premise that the
+error here is transcription-dominated rather than timing-dominated. And a gap-anchored line-start
+read-out (L61) took its worst line from 12.19 s to 1.59 s with a flag that caught 6 of 6 bad lines
+and raised no false alarm — the property clause 2 below names as "a different proposition". It
+does not change this decision: that was synthetic unaccompanied material, 3 unflagged lines were
+still over a second where ADR-0003 asks for none, and no model with a usable licence exists.
+
 ## Decision
 
 **Take the "neither passes" branch now, without finishing the `human-onsets` column.**
