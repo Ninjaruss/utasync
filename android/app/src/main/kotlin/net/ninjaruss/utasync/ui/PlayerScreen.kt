@@ -9,28 +9,37 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.BottomAppBar
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -240,9 +249,23 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     // Practice: the line being looped (null = off) and the playback speed.
     var repeatLine by rememberSaveable { mutableStateOf<Int?>(null) }
     var speed by rememberSaveable { mutableStateOf(1f) }
+    var speedMenuOpen by remember { mutableStateOf(false) }
+    /**
+     * Where the user is holding the seek bar's thumb, 0..1, or null when they are not touching it.
+     *
+     * The bar has to be able to disagree with the player for the length of a drag. The position
+     * below is re-read every frame, so a bar driven straight from it would snap the thumb back
+     * under the finger on the next frame and be impossible to drag. While this is non-null it is
+     * what the bar and the elapsed label show; the player is only told on release.
+     */
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(controller) { controller?.let { speed = it.playbackParameters.speed } }
     LaunchedEffect(controller, speed) { controller?.setPlaybackSpeed(speed) }
-    val loopRange = repeatLine?.let { repeatRange(starts, it, song?.durationMs ?: durationMs) }
+    // The file's own length where it gave one, else whatever the player has worked out. Named
+    // once because the loop, the seek bar and the end-of-song warning must all mean the same
+    // number; 0 means nobody knows yet.
+    val totalMs = song?.durationMs ?: durationMs
+    val loopRange = repeatLine?.let { repeatRange(starts, it, totalMs) }
     // Loop on the same per-frame clock that drives the highlight. When the clock reaches the
     // line's end, seek back to its start (also when the last line hits the end of the audio).
     LaunchedEffect(controller, loopRange, correcting) {
@@ -399,11 +422,63 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            BottomAppBar {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { controller?.run { if (isPlaying) pause() else play() } }) {
-                            Text(if (playing) "Pause" else "Play")
+            // A Surface, not a BottomAppBar: BottomAppBar is a fixed 80dp and silently CLIPS
+            // anything taller, which is exactly what it did to the control row the first time
+            // the seek bar went in (seen on the emulator, not inferred). A Surface sizes to its
+            // content, at the cost of having to take the navigation-bar inset itself, which
+            // BottomAppBar would have done.
+            Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    // The seek bar. Until this, the player showed no position, no length and no
+                    // way to move through a song except by tapping a lyric line -- so a song
+                    // with no lyrics yet could not be moved through at all.
+                    val lengthKnown = totalMs > 0
+                    val shownMs = scrubFraction?.let { seekTargetMs(it, totalMs) } ?: positionMs
+                    Slider(
+                        value = scrubFraction ?: seekFraction(positionMs, totalMs),
+                        onValueChange = { scrubFraction = it },
+                        onValueChangeFinished = {
+                            val to = seekTargetMs(scrubFraction ?: 0f, totalMs)
+                            controller?.seekTo(to)
+                            // The loop follows the playhead, exactly as tapping a line does.
+                            repeatLine = repeatLineAfterSeek(starts, to, repeatLine)
+                            scrubFraction = null
+                        },
+                        // Nothing to seek within until the player knows how long the song is.
+                        enabled = lengthKnown,
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek" },
+                    )
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(formatPlaybackTime(shownMs), style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            if (lengthKnown) formatPlaybackTime(totalMs) else UNKNOWN_PLAYBACK_TIME,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Play is the only thing here that is always the right answer, so it is
+                        // the only thing drawn as a button: a filled circle half as big again as
+                        // the chips. It used to be a text button of exactly their weight, which
+                        // made the primary action of a music app look like one option of five.
+                        FilledIconButton(
+                            onClick = { controller?.run { if (isPlaying) pause() else play() } },
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Icon(
+                                if (playing) PauseIcon else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                modifier = Modifier.size(32.dp),
+                            )
                         }
                         val canRepeat = repeatLine != null || starts.getOrNull(active) != null
                         FilterChip(
@@ -424,10 +499,30 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                             },
                             label = { Text("Fix timing") },
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SPEEDS.forEach { s ->
-                            FilterChip(selected = speed == s, onClick = { speed = s }, label = { Text("${s}x") })
+                        Spacer(Modifier.weight(1f))
+                        // One chip with a menu, not three chips. The three held a whole row of a
+                        // two-row bar permanently -- the row the seek bar now has -- to show two
+                        // choices nobody had made.
+                        Box {
+                            FilterChip(
+                                selected = speed != 1f,
+                                onClick = { speedMenuOpen = true },
+                                label = { Text("${speed}x") },
+                                trailingIcon = {
+                                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                                },
+                            )
+                            DropdownMenu(
+                                expanded = speedMenuOpen,
+                                onDismissRequest = { speedMenuOpen = false },
+                            ) {
+                                SPEEDS.forEach { s ->
+                                    DropdownMenuItem(
+                                        text = { Text("${s}x") },
+                                        onClick = { speed = s; speedMenuOpen = false },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -515,7 +610,7 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                     // against the sheet as stored, and shown here rather than at import: a song whose
                     // lyrics arrived automatically never passes through an import screen. It is the
                     // only fit statement the app can make — see LrcFitWording for what it may not say.
-                    pastEndLines(starts.filterNotNull(), song?.durationMs ?: durationMs)?.let { past ->
+                    pastEndLines(starts.filterNotNull(), totalMs)?.let { past ->
                         Text(
                             pastEndWarning(past),
                             style = MaterialTheme.typography.bodyMedium,
