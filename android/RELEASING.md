@@ -50,6 +50,49 @@ Verified on 2026-11-30, with a throwaway key that was deleted afterwards: with a
 configured the APK and AAB both build and `apksigner` reports the expected certificate; with none,
 the unsigned APK builds; with three of the four values, the build fails with the message above.
 
+## Releasing on GitHub
+
+`.github/workflows/android-release.yml` builds the signed APK and AAB, proves the signature, and
+attaches both to a **draft** GitHub release. It is draft on purpose: the assets are machine-made,
+the notes are a product decision.
+
+```sh
+# 1. Bump versionCode and versionName in app/build.gradle.kts, and merge that.
+# 2. Tag the merged commit. The tag must match versionName or the workflow fails.
+git tag v0.1.0 && git push origin v0.1.0
+# 3. Review the draft release on GitHub, write the notes, publish.
+```
+
+Running the workflow by hand from the Actions tab is a **dry run**: it builds, verifies signing
+and keeps the artifacts for 30 days, but creates no release. Do that first, to prove the secrets
+are right before a tag exists.
+
+### Repository secrets it needs
+
+| Secret | What |
+| --- | --- |
+| `UTASYNC_KEYSTORE_BASE64` | the `.jks`, base64-encoded: `base64 -i utasync-upload.jks \| pbcopy` |
+| `UTASYNC_KEYSTORE_PASSWORD` | keystore password |
+| `UTASYNC_KEY_ALIAS` | key alias (`utasync-upload`) |
+| `UTASYNC_KEY_PASSWORD` | key password |
+
+Base64 because a GitHub secret holds text, not a file; the job decodes it under `RUNNER_TEMP`,
+points `UTASYNC_KEYSTORE_FILE` at it, and deletes it afterwards. These are the same four inputs as
+`keystore.properties`, so nothing new is trusted.
+
+### Why it checks two things that look redundant
+
+A build with no keystore **succeeds** and quietly produces `app-release-unsigned.apk`, so "the
+build passed" proves nothing about signing. The workflow therefore requires the file to be named
+`app-release.apk` *and* runs `apksigner verify` on it. Both were confirmed against a real unsigned
+build on 2026-12-01: the signed filename is absent, and `apksigner` exits 1 with `DOES NOT VERIFY`.
+That matters because Android refuses an unsigned APK at install time with
+`INSTALL_PARSE_FAILED_NO_CERTIFICATES` — publishing one would hand people a download they cannot
+install.
+
+The workflow also refuses a tag that disagrees with `versionName`, so `v0.2.0` cannot ship a build
+that reports `0.1.0`.
+
 ## What is done
 
 - **Launcher icon.** Adaptive icon (background, foreground, and a monochrome layer for Android 13+
@@ -69,6 +112,15 @@ the unsigned APK builds; with three of the four values, the build fails with the
   lookup, so nothing in the playback path reaches the network.
 
 ## What is not done
+
+### Blocking any release, GitHub or Play
+
+- **The upload key does not exist yet.** Everything around it is built and tested — the Gradle
+  wiring, the all-four-or-none guard, the release workflow — but all of it was proved with a
+  throwaway key that was deleted. Until the owner runs the `keytool` command in
+  `keystore.properties.example` and sets the four repository secrets, every release build comes
+  out unsigned, and Android will not install an unsigned APK. This is the only blocker that
+  nobody else can clear: see the warning above about why the key cannot be regenerated.
 
 ### Blocking a Google Play release
 
