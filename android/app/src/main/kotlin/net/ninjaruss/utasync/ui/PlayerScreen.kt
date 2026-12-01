@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +122,41 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
             durationMs = c.duration.coerceAtLeast(0L)  // TIME_UNSET (negative) until prepared
         }
     }
+
+    /**
+     * The last playback failure, or null. Nothing in the app listened for one before: a song whose
+     * file had moved, been deleted, or sat on unmounted storage simply did not start when Play was
+     * pressed, with no message and nothing to do about it. Audio is never copied into the app
+     * (ADR-0005), so that is an ordinary thing that happens to a working library.
+     *
+     * It is deliberately a banner that stays, not a snackbar: the user is looking at a player that
+     * will not play, and a message that disappears after four seconds leaves them exactly where
+     * they started. It clears when the song actually becomes playable, or when a different song is
+     * loaded.
+     */
+    var playbackError by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(controller) {
+        val c = controller
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = playbackErrorMessage(error.errorCode)
+            }
+
+            // The player recovered: a retry worked, or the audio output came free. Keeping the
+            // banner up past that would be the dishonest state.
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) playbackError = null
+            }
+        }
+        c?.addListener(listener)
+        // A failure that already happened is not re-announced to a new listener, and the effect
+        // that loads the song runs independently of this one -- so without reading the player's
+        // current error on attach, losing the race means the banner never appears at all.
+        c?.playerError?.let { playbackError = playbackErrorMessage(it.errorCode) }
+        onDispose { c?.removeListener(listener) }
+    }
+    // A failure belongs to the song that failed. Opening another one starts with a clean slate.
+    LaunchedEffect(song?.audioUri) { playbackError = null }
 
     // The only way to read timings: pins win over computed times (see resolveStarts).
     val anchors by dao.observeAnchors(songId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -405,128 +441,151 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
         if (!sheetWords.isNullOrEmpty()) {
             LineWordsSheet(sheetWords) { sheetLineIndex = null }
         }
-        if (lines.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(emptyPlayerMessage(readiness), Modifier.padding(24.dp))
-                    // One button at most, and it always opens the lyrics screen, which searches on
-                    // request whatever the automatic setting says. Which states get one, and why
-                    // a rate-limited song gets none, is decided in emptyPlayerAction.
-                    emptyPlayerAction(readiness)?.let { label ->
-                        Button(onClick = { sourcing = true }) { Text(label) }
-                    }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            playbackError?.let { message ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Worth offering for the failures that are about the moment rather than the file
+                    // (the audio output being busy), and harmless for the rest: it re-prepares the
+                    // item that failed, and a file that is still gone just fails again.
+                    TextButton(onClick = {
+                        playbackError = null
+                        controller?.prepare()
+                    }) { Text("Try again") }
                 }
             }
-        } else {
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                if (readiness == Readiness.WORDS_ONLY) {
-                    Text(
-                        WORDS_ONLY_NOTICE,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    )
-                }
-                if (fixing) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            shiftNotice ?: fixTimingHint(fixCount),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { undoFix() }, enabled = fixCount > 0) { Text("Undo") }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // One press for a whole-song lag, instead of one press per line.
-                        TextButton(
-                            onClick = { shiftAllToHere() },
-                            enabled = starts.getOrNull(active) != null,
-                        ) { Text("Shift all to here") }
-                        TextButton(onClick = { undoShift() }, enabled = lastShiftMs != 0L) {
-                            Text("Undo shift")
+            if (lines.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(emptyPlayerMessage(readiness), Modifier.padding(24.dp))
+                        // One button at most, and it always opens the lyrics screen, which searches on
+                        // request whatever the automatic setting says. Which states get one, and why
+                        // a rate-limited song gets none, is decided in emptyPlayerAction.
+                        emptyPlayerAction(readiness)?.let { label ->
+                            Button(onClick = { sourcing = true }) { Text(label) }
                         }
                     }
                 }
-                // Checked against the times the user will actually see (anchors applied), not
-                // against the sheet as stored, and shown here rather than at import: a song whose
-                // lyrics arrived automatically never passes through an import screen. It is the
-                // only fit statement the app can make — see LrcFitWording for what it may not say.
-                pastEndLines(starts.filterNotNull(), song?.durationMs ?: durationMs)?.let { past ->
-                    Text(
-                        pastEndWarning(past),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    )
-                }
-                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    itemsIndexed(lines, key = { _, line -> line.lineIndex }) { i, line ->
-                        val isActive = i == active
-                        val isPinned = line.lineIndex in pinned
-                        val words = rememberLineWords(wordsCache, line.lineIndex, line.text)
-                        val style = (if (isActive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium)
-                            .copy(
-                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    if (readiness == Readiness.WORDS_ONLY) {
+                        Text(
+                            WORDS_ONLY_NOTICE,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        )
+                    }
+                    if (fixing) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics {
-                                    if (isPinned) contentDescription = "Pinned: ${line.text}"
-                                }
-                                // The row is the control, except on the active line, where its own
-                                // words are: nesting a second control inside one takes the tap away
-                                // from it, and there is nothing to seek to on the line you are
-                                // already on (the PWA's LyricDisplay.tsx:440). Long-press is
-                                // unchanged on every row, which is why the row stays clickable.
-                                .combinedClickable(
-                                    onLongClickLabel = "Nudge this line's start",
-                                    onLongClick = { nudging = i },
-                                    // In "Fix timing" every row is the control, the active one
-                                    // included: the line you are on is the one most likely to be
-                                    // the line you just heard start late.
-                                    onClickLabel = when {
-                                        fixing -> "Set this line's start to now"
-                                        isActive -> null
-                                        else -> "Seek to this line"
-                                    },
-                                    onClick = {
-                                        if (fixing) {
-                                            fixLine(i)
-                                        } else if (!isActive) {
-                                            starts.getOrNull(i)?.let { controller?.seekTo(it) }
-                                            if (repeatLine != null && starts.getOrNull(i) != null) repeatLine = i
-                                        }
-                                    },
-                                )
-                                .padding(horizontal = 24.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (isPinned) Text("\uD83D\uDCCC ", style = style)
-                            // Plain text until this line has been analysed: the lyric is on screen
-                            // before the furigana is, with no spinner and no blank row.
-                            if (words == null) {
-                                Text(line.text, style = style)
-                            } else {
-                                RubyText(
-                                    words = words,
-                                    onWordTap = { index -> lookingUp = words[index] },
-                                    // A word's own tap opens the dictionary, which would eat the
-                                    // correction on the one line most likely to need it.
-                                    tappable = isActive && !fixing,
-                                    // A word's own gesture handler swallows the long press, so
-                                    // the row's is handed down to it: long-press is unchanged on
-                                    // every row, the active one included.
-                                    onWordLongPress = { nudging = i },
-                                    onLongPressLabel = "Nudge this line's start",
-                                    baseStyle = style,
+                            Text(
+                                shiftNotice ?: fixTimingHint(fixCount),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { undoFix() }, enabled = fixCount > 0) { Text("Undo") }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // One press for a whole-song lag, instead of one press per line.
+                            TextButton(
+                                onClick = { shiftAllToHere() },
+                                enabled = starts.getOrNull(active) != null,
+                            ) { Text("Shift all to here") }
+                            TextButton(onClick = { undoShift() }, enabled = lastShiftMs != 0L) {
+                                Text("Undo shift")
+                            }
+                        }
+                    }
+                    // Checked against the times the user will actually see (anchors applied), not
+                    // against the sheet as stored, and shown here rather than at import: a song whose
+                    // lyrics arrived automatically never passes through an import screen. It is the
+                    // only fit statement the app can make — see LrcFitWording for what it may not say.
+                    pastEndLines(starts.filterNotNull(), song?.durationMs ?: durationMs)?.let { past ->
+                        Text(
+                            pastEndWarning(past),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        )
+                    }
+                    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        itemsIndexed(lines, key = { _, line -> line.lineIndex }) { i, line ->
+                            val isActive = i == active
+                            val isPinned = line.lineIndex in pinned
+                            val words = rememberLineWords(wordsCache, line.lineIndex, line.text)
+                            val style = (if (isActive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium)
+                                .copy(
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics {
+                                        if (isPinned) contentDescription = "Pinned: ${line.text}"
+                                    }
+                                    // The row is the control, except on the active line, where its own
+                                    // words are: nesting a second control inside one takes the tap away
+                                    // from it, and there is nothing to seek to on the line you are
+                                    // already on (the PWA's LyricDisplay.tsx:440). Long-press is
+                                    // unchanged on every row, which is why the row stays clickable.
+                                    .combinedClickable(
+                                        onLongClickLabel = "Nudge this line's start",
+                                        onLongClick = { nudging = i },
+                                        // In "Fix timing" every row is the control, the active one
+                                        // included: the line you are on is the one most likely to be
+                                        // the line you just heard start late.
+                                        onClickLabel = when {
+                                            fixing -> "Set this line's start to now"
+                                            isActive -> null
+                                            else -> "Seek to this line"
+                                        },
+                                        onClick = {
+                                            if (fixing) {
+                                                fixLine(i)
+                                            } else if (!isActive) {
+                                                starts.getOrNull(i)?.let { controller?.seekTo(it) }
+                                                if (repeatLine != null && starts.getOrNull(i) != null) repeatLine = i
+                                            }
+                                        },
+                                    )
+                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                            ) {
+                                if (isPinned) Text("\uD83D\uDCCC ", style = style)
+                                // Plain text until this line has been analysed: the lyric is on screen
+                                // before the furigana is, with no spinner and no blank row.
+                                if (words == null) {
+                                    Text(line.text, style = style)
+                                } else {
+                                    RubyText(
+                                        words = words,
+                                        onWordTap = { index -> lookingUp = words[index] },
+                                        // A word's own tap opens the dictionary, which would eat the
+                                        // correction on the one line most likely to need it.
+                                        tappable = isActive && !fixing,
+                                        // A word's own gesture handler swallows the long press, so
+                                        // the row's is handed down to it: long-press is unchanged on
+                                        // every row, the active one included.
+                                        onWordLongPress = { nudging = i },
+                                        onLongPressLabel = "Nudge this line's start",
+                                        baseStyle = style,
+                                    )
+                                }
                             }
                         }
                     }
