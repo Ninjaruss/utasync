@@ -16,7 +16,7 @@ import {
 } from '../../scripts/build-japanese-db.mjs'
 
 const ROOT = new URL('../../', import.meta.url).pathname
-const SCHEMA = join(ROOT, 'android/data/schemas/net.ninjaruss.utasync.data.UtasyncDatabase/1.json')
+const SCHEMA = join(ROOT, 'android/data/schemas/net.ninjaruss.utasync.data.UtasyncDatabase/2.json')
 const SEED = join(ROOT, 'android/data/src/main/assets/utasync-seed.db')
 const ALTERNATES = join(ROOT, 'android/japanese/src/main/assets/reading-alternates.json')
 const POPOVER = join(ROOT, 'public/jmdict-popover.json')

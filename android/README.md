@@ -1,9 +1,46 @@
-# Utasync for Android (Phase 1 shell)
+# Utasync for Android
 
 Native successor to the PWA (ADR-0002). Local audio only (ADR-0005). This is the
-**Phase 1 shell**: library, audio import, `.lrc` import, background playback and a
-synced lyric view. There is no automatic alignment yet; that engine is chosen by the Phase 0
+native player: library, audio import, `.lrc` import, background playback and a
+lyric practice view. There is no automatic alignment yet; that engine is evaluated by the Phase 0
 experiment (`../experiments/phase0/`, ADR-0003).
+
+## Focus and passage practice
+
+The player keeps three nearby lines in Focus. Open **Lyrics** to switch to **All lyrics**,
+change furigana, inspect the displayed line's words, or open the timing tools. Tapping a word
+pauses playback for lookup. The study sheet holds the full line, highlights the chosen word,
+and lets you select another word without opening a new popup. **Replay line** uses known adjacent
+line boundaries; an untimed selected passage offers **Replay passage** instead. Replays play once;
+closing restores the prior practice selection paused.
+
+**Lyrics → Practice a passage** selects a continuous group of lines. Continue to choose its
+audio boundaries: listen/scrub and use **Set start here / Set end here**, or edit the timestamps
+as `m:ss.mmm`. Preview before **Save and practice**. One saved passage is remembered per song;
+reopening a song offers **Resume passage** without starting audio automatically.
+
+**Repeat** directly toggles the current target. The passage/line/song label opens options for
+optional 2/5-second gaps, changing the target or returning to the whole song. **Hide lyrics** and
+**Reveal lyrics** let you try a passage from memory. Playback speed remains in the footer.
+
+Active foreground practice keeps the display on; pausing or leaving the player releases it.
+You can still lock the phone for audio-only practice. Repetition and repeat gaps run in the
+playback service with CPU wake handling. The system media player exposes a Repeat action;
+its placement depends on Android/device controls.
+
+A song plays once and stops by default. **Song finished** indicates EOF; Play restarts from the
+beginning. **Repeat whole song** is an explicit option. Active line/passage repeat continues at
+its boundary, including the final line. Turning line/song repeat off continues normally to EOF;
+turning passage repeat off plays to its selected end once.
+
+Untimed passages show all selected words by default, with no claim that one is current. You
+can choose Focus in Lyrics to move manually between neighboring lines; that per-song passage
+choice is remembered separately. Moving through words does not seek audio or generate timing. **Time these lines** in passage controls lets you
+tap just the selected lines later. A fully timed passage can follow while the rest of its song
+remains untimed. Saving a passage never writes line timings or marks the entire song synced.
+
+Passages are associated with their original lyric sheet and audio URI. If the sheet changes,
+choose its words again; old line indices are never silently reused for different words.
 
 ## Modules
 
@@ -121,12 +158,13 @@ and a store — see [RELEASING.md](RELEASING.md).
 
 ## Pins survive everything
 
-> **Upgrading from an earlier build of this branch:** the `anchors` table gained a `writtenAtMs`
-> column, `songs` (`SongEntity`) gained `prepareState`, and the `dictionary` table
-> (`DictionaryEntity`) was added. Each changed Room's schema identity hash while the version stayed
-> at 1. There is no migration and no `fallbackToDestructiveMigration`, so an older build's database
-> makes Room throw "cannot verify the data integrity" on first access — a crash, not a message.
-> Uninstall the old build first. This matters only to developers: the app has never shipped.
+> **Upgrading from v0.1.0:** Room's explicit 1→2 migration adds the passage table and preserves
+> songs, lyrics, user pins, alignment runs and the dictionary. Do not uninstall the released app
+> to upgrade: that discards its local library. Very early development builds changed the v1 schema
+> before release; those unsupported development shapes differ from the published v0.1.0 baseline.
+
+Debug builds use `net.ninjaruss.utasync.debug` and a `-dev` version suffix, so local development
+and instrumentation can install beside the signed published app without replacing its library.
 >
 > The database is created from a prebuilt asset (`data/src/main/assets/utasync-seed.db`), which
 > holds every table, so **any later entity change needs the asset rebuilt**: build `:data` (KSP

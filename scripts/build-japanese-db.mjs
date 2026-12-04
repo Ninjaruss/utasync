@@ -159,7 +159,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   buildJapaneseDb({
     popoverPath: join(root, 'public/jmdict-popover.json'),
     readingsPath: join(root, 'public/jmdict-readings.json'),
-    schemaPath: join(root, 'android/data/schemas/net.ninjaruss.utasync.data.UtasyncDatabase/1.json'),
+    schemaPath: join(root, 'android/data/schemas/net.ninjaruss.utasync.data.UtasyncDatabase/2.json'),
     dbOut: join(root, 'android/data/src/main/assets/utasync-seed.db'),
     alternatesOut: join(root, 'android/japanese/src/main/assets/reading-alternates.json'),
   })

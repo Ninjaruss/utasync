@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
     namespace = "net.ninjaruss.utasync.data"
     compileSdk = 36
     buildToolsVersion = "36.0.0"

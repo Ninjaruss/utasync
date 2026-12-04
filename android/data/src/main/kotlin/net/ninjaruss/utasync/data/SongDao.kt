@@ -9,6 +9,15 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class SongDao {
+    /** A scoped tap session is committed together; no half-saved batch after process death. */
+    @Transaction
+    open suspend fun saveUserTaps(taps: List<AnchorEntity>) {
+        require(taps.all { it.source == "user" })
+        require(taps.map { it.songId }.distinct().size <= 1 && taps.map { it.lineIndex }.distinct().size == taps.size)
+        require(taps.all { it.timeMs >= 0 })
+        taps.forEach { upsertUser(it) }
+    }
+
     @Query("SELECT * FROM songs ORDER BY createdAtMs DESC")
     abstract fun observeSongs(): Flow<List<SongEntity>>
 

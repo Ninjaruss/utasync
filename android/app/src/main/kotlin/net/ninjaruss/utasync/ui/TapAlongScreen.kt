@@ -47,6 +47,9 @@ import net.ninjaruss.utasync.align.TimingAnchor
 import net.ninjaruss.utasync.align.countReplaced
 import net.ninjaruss.utasync.data.AnchorEntity
 import net.ninjaruss.utasync.data.SongDao
+import net.ninjaruss.utasync.data.resolveStarts
+import net.ninjaruss.utasync.playback.PracticeRange
+import net.ninjaruss.utasync.playback.PracticeSession
 import kotlin.math.roundToLong
 
 /** Unit boundary: `:align` speaks seconds, storage speaks milliseconds. Converted here, once. */
@@ -66,8 +69,12 @@ fun TimingAnchor.toEntity(songId: Long) = AnchorEntity(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TapAlongScreen(songId: Long, dao: SongDao, controller: MediaController?, onDone: () -> Unit) {
-    val lines by dao.observeLines(songId).collectAsStateWithLifecycle(initialValue = emptyList())
+fun TapAlongScreen(
+    songId: Long, dao: SongDao, controller: MediaController?, onDone: () -> Unit,
+    selectedPositions: List<Int>? = null, rangeStartMs: Long? = null, rangeEndMs: Long? = null,
+) {
+    val allLines by dao.observeLines(songId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val lines = selectedPositions?.mapNotNull { allLines.getOrNull(it) } ?: allLines
     // Tap times survive rotation (a LongArray is Bundle-safe). The session is rebuilt from them by
     // replay, and again once the lines load (lines.size is 0 until the flow emits).
     var savedTimes by rememberSaveable { mutableStateOf(longArrayOf()) }
@@ -76,7 +83,8 @@ fun TapAlongScreen(songId: Long, dao: SongDao, controller: MediaController?, onD
     val userAnchored by produceState(emptySet<Int>(), songId) {
         value = dao.anchors(songId).filter { it.source == "user" }.map { it.lineIndex }.toSet()
     }
-    val replaced = countReplaced(session.taps, userAnchored).takeIf { tapCount > 0 } ?: 0
+    val mappedTaps = session.taps.mapIndexed { i, tap -> tap.copy(lineIndex = lines[i].lineIndex) }
+    val replaced = countReplaced(mappedTaps, userAnchored).takeIf { tapCount > 0 } ?: 0
     var notice by remember { mutableStateOf("") }
     // Save is irreversible for the lines it replaces, and the caption above the button is not read
     // mid-flow; when it would overwrite hand-placed pins, ask. No threshold, no tolerance.
@@ -93,13 +101,43 @@ fun TapAlongScreen(songId: Long, dao: SongDao, controller: MediaController?, onD
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val next = session.nextLine
+    var captureInitialized by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(controller, lines.size, rangeStartMs, rangeEndMs) {
+        if (controller != null && lines.isNotEmpty() && rangeStartMs != null && rangeEndMs != null) {
+            if (PracticeSession.range(controller)?.kind != "capture") {
+                controller.pause()
+                PracticeSession.configure(controller, PracticeRange(songId.toString(), rangeStartMs, rangeEndMs,
+                    repeat = false, kind = "capture"))
+            }
+            if (!captureInitialized) { controller.seekTo(rangeStartMs); captureInitialized = true }
+        }
+    }
 
     LaunchedEffect(tapCount) {
         next?.let { listState.animateScrollToItem(maxOf(0, it - 1)) }
     }
 
     suspend fun saveTaps() {
-        session.taps.forEach { dao.upsertUser(it.toEntity(songId)) }
+        val taps = mappedTaps.map { it.toEntity(songId) }
+        val old = dao.anchors(songId)
+        val merged = old.filter { it.lineIndex !in taps.map { t -> t.lineIndex }.toSet() } + taps
+        val resolved = resolveStarts(allLines, merged)
+        if (rangeStartMs != null && taps.any { tap ->
+                val pos = allLines.indexOfFirst { it.lineIndex == tap.lineIndex }
+                resolved.getOrNull(pos) != tap.timeMs
+            }) {
+            notice = "These taps conflict with existing timings. Undo the last tap or adjust the neighboring pins."
+            return
+        }
+        controller?.pause()
+        try {
+            dao.saveUserTaps(taps)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            notice = "Could not save timings. Try again."
+            return
+        }
         onDone()
     }
 
@@ -123,7 +161,7 @@ fun TapAlongScreen(songId: Long, dao: SongDao, controller: MediaController?, onD
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Tap along") },
+                title = { Text(if (selectedPositions != null) "Time these lines" else "Tap along") },
                 navigationIcon = {
                     IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") }
                 },
@@ -143,6 +181,10 @@ fun TapAlongScreen(songId: Long, dao: SongDao, controller: MediaController?, onD
                 Button(
                     onClick = {
                         val at = controller?.currentPosition ?: return@Button
+                        if (rangeStartMs != null && rangeEndMs != null && at !in rangeStartMs until rangeEndMs) {
+                            notice = "Play within the passage before tapping."
+                            return@Button
+                        }
                         val line = session.tap(at)
                         notice = if (line == null) {
                             if (next == null) "Every line is already timed." else "Ignored: too soon after the last tap."
