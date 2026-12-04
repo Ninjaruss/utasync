@@ -70,6 +70,7 @@ class UtasyncApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        net.ninjaruss.utasync.ui.PlayerPreferences(this)
         resetInterruptedLookups.start()
     }
 

@@ -2550,3 +2550,131 @@ it measurable.
 **Reproduce:** `npx tsx scripts/resample-fidelity.mjs` (needs ffmpeg and the untracked mp3s in
 `public/e2e`), and `npx vitest run tests/ai-pipeline/resampleTo16k.test.ts` for the tone response.
 The instrument prints sample rates and decibels only, never lyric or transcript text (rule 6).
+
+## L73 — passage practice without whole-song timing (NATIVE CHECKS, NO ALIGNMENT CLAIM)
+
+2026-12-04. The owner approved the minimalist player and explicitly requested implementation
+before the private real-song trial in the design spike. That trial remains unrun; do not infer
+usability acceptance from screenshots or automation. ADR-0008 records the scope.
+
+**Measured:** `PracticePlaybackTest` passed six cases on the API-35 arm64 emulator: repeat,
+repeat-off endpoint, pause and seek during a gap, protected noisy/headset broadcast, and competing
+audio focus. The last three synthetic cycles sought back at reported end-position overshoots of
+8/4/4 ms. An earlier run observed 6/27/1 ms. These small samples are observations, not a latency
+bound, audible splice review, or lyric alignment accuracy. Service polling is 20 ms; there is no
+UI frame dependency. The real app flow also observed a wrap with the screen off.
+
+**Manual timing preservation, before → after, in the native scoped-capture fixture:**
+
+- Selected stored line keys 1/2/3: no pins → user pins at 1500/2500/3500 ms, matching input taps.
+- Outside line key 5: user pin at 6500 ms → the identical row, including its write time.
+- Computed line starts: all null → all null. A/B save alone wrote no anchors at all.
+
+This checks the storage/input contract against synthetic known values, not human vocal onsets.
+The aligner, resolver, transcription and existing confidence gates were not changed.
+
+**Other checks:** 413 Kotlin/JVM unit tests have zero failures; 20 data instrumentation cases
+passed, including the actual exported v1-schema migration and a fresh v2 seeded install. Four
+distinct app instrumentation flows passed: untimed setup/preview/save/manual practice and
+screen-off repeat; scoped follow and lookup with a preserved pin; scoped tap saving preserving
+an outside pin; and rotation/dark mode/2× font layout. The layout/untimed flows were rerun after
+the final visual changes. The two JS seed/dictionary suites passed 25 tests. No original test
+ratchet was loosened; the seed test's schema fixture advanced from 1 to 2 to keep checking the
+currently shipped identity. Screenshots use only original demo text.
+
+**Design constants:** three logical lines is the owner's choice. 64 dp is a minimum focus-slot
+layout height, not a timing threshold; wrapped content may grow and scroll. The 144-dp base
+timestamp-field width scales with font size and wraps, with portrait/landscape/large-text checks.
+2/5-second repeat gaps are selectable UI presets, default off, not measured learning optima.
+No new model, service or downloaded dataset was added.
+
+**Reproduce:** from `android/`, run the six modules' unit-test tasks; then
+`:data:connectedDebugAndroidTest` and `:app:connectedDebugAndroidTest`. Run the playback tests
+separately with `:playback:connectedDebugAndroidTest
+-Pandroid.testInstrumentationRunnerArguments.class=net.ninjaruss.utasync.playback.PracticePlaybackTest`.
+The headset test needs a rooted emulator to emit the protected system broadcast; it does not
+grant the app that privilege. From the repository root, run
+`npx vitest run tests/scripts/buildJapaneseDb.test.mjs tests/scripts/buildAuditDigest.test.mjs`.
+Real-song listening, a TalkBack session and Android 16 remain unverified. Nothing was published.
+
+## L74 — compact Focus spacing after owner feedback (NATIVE LAYOUT CHECK)
+
+2026-12-04. The owner found the equal-height Focus rows too spread out. Removed viewport-third
+slots and absent-neighbor placeholders. The real rows now form a centered group at natural
+height, with 8-dp vertical row padding and 4-dp separation, while retaining a 48-dp minimum
+row hit target and scrollable wrapping. These are visual layout choices, not learning or timing
+thresholds. This supersedes L73's original 64-dp minimum slot; the playback clock is unchanged.
+
+Reran the existing untimed practice flow and the rotation/dark/2×-font flow on API 35: both
+passed. Inspected native screenshots in portrait, landscape and large text. Images are named
+native-focus-compact*.png in the chat's visualization folder. The development APK was rebuilt;
+git diff --check passed. Real-song usability and Android 16 remain unverified.
+
+## L75 — larger Focus typography (NATIVE WRAPPING CHECK)
+
+2026-12-04. The owner approved enlarging the focused line to 36 sp with 20-sp neighboring
+cues. Focus uses Material displaySmall for the selected line and 20/28-sp type/line height
+for its neighbors; full-sheet and correction styles are unchanged. These role sizes remain
+stable across phrases, honor Android font scaling, and wrap without per-line shrinking.
+
+The two relevant native flows passed again on API 35. The layout fixture now includes an
+original long Japanese phrase, checked in portrait, landscape, dark mode and 2× system text.
+Inspected the actual wrapped text and fixed controls in screenshots. A further layout run
+passed after strengthening screenshot capture to wait for a committed view frame: accessibility
+had initially reported the new font configuration while the screenshot still showed the old
+surface. The final normal- and large-text screenshots are distinct rendered frames.
+
+Images: native-focus-large-lyrics*.png in the chat visualization folder. Development APK rebuilt;
+git diff --check passed. Playback and timing logic were not changed. This is a layout check,
+not a real-song usability, listening, TalkBack or Android-16 claim.
+
+
+## L76 — practice controls, screen-off repeat and song endings (NATIVE CHECKS)
+
+2026-12-04. Owner approved the design-review practice follow-up and requested screen-off line
+repeat plus clear end behavior. Implemented direct Repeat, separate passage/line/song options,
+all selected words by default for untimed passages with a per-song manual-Focus preference,
+optional passage hide/reveal, contextual selected-word study and bounded one-shot replay.
+Full-line study preserves existing dictionary roles/readings; unknown line boundaries offer
+passage replay, never fabricated word timing. Hidden lyrics leave the accessibility tree.
+Active foreground player practice requests keep-screen-on only while resumed, released when
+paused/backgrounded/disposed. The hardware power button can still turn the display off.
+
+Media3 local wake mode plus WAKE_LOCK supports playback. A service-owned partial CPU lock spans
+repeat playback/gaps and releases on pause, error, clear or service release. System controls
+receive a Repeat custom action and validated resolved line-start/key maps, without lyric text.
+Preview/study/capture cannot be converted into loops by this external command; invalid map
+replacements cannot leave old cached line targets offered. No dependency/service/model added.
+
+Whole songs stop by default; Play at EOF restarts at 0. Song repeat is explicit. Line/song Off
+allows normal playback to EOF; passage Off stops at B once. Switching Off during the final gap
+must not restart the song. EOF ranges now use Media3's actual ENDED state: seeking to duration
+can produce duration-minus-one-ms and READY instead. One-shot passages at EOF finish and their
+next Play restarts at A. The test asserts ended/paused/stable position, not an unsupported claim
+that a clock rounds to one exact millisecond. This changes playback handling, not lyric timing
+or alignment. The existing 20-ms service cadence and 0/2/5-second gap presets are unchanged.
+
+Verified on API35 read-only emulator with original synthetic text/audio:
+- 157 affected Kotlin/JVM tests (app 152, playback 5), no failures.
+- 15 playback regression cases passed, covering boundaries, final-line gaps, repeat Off during
+  gaps, EOF replay, one-shot passage EOF, stale maps, task-mode protection, error/pause/seek,
+  headset removal and audio-focus interruption. Active power locks are checked separately from
+  Android diagnostic history. Log: /tmp/utasync-repeat-ended-check.log.
+- Five distinct native app flows passed: timed/untimed practice, pin-preserving scoped timing,
+  layout variants and full screen-off/end/system-control flow. Four passed in
+  /tmp/utasync-practice-app-final.log; the untimed case passed again in
+  /tmp/utasync-passage-recall-check.log after replacing a transient-buffer-frame assertion with
+  a check that audio actually resumes. The EOF/system-control flow passed again against the
+  final rebuilt APK in /tmp/utasync-native-eof-final-check.log, including actual display-off,
+  final-line wraps, tapping the real system notification Repeat action, wake-lock release,
+  stop/replay at EOF and explicit whole-song repeat. System UI lookup uses a single native
+  query because refreshing every remote accessibility node was slow. No app failures suppressed.
+- Native screenshots inspected: native-passage-all-selected.png, native-passage-hidden.png,
+  native-passage-context-study.png, native-passage-selected-word.png, native-song-finished.png
+  and native-notification-repeat.png in the chat visualization folder. Existing native layout
+  flow passed in light/dark, landscape and 2x font scale. Development APK rebuilt.
+
+Physical-phone deep sleep/battery policy, real-song listening/usability, TalkBack and Android16
+remain unverified. This is not a guarantee about the reporting phone or audible loop accuracy.
+No release has been published. Other unchanged modules retain the earlier L73 evidence; they
+were not rerun merely to increase the total for this follow-up.

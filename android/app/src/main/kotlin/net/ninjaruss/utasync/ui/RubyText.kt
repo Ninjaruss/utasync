@@ -1,6 +1,7 @@
 package net.ninjaruss.utasync.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -181,6 +184,7 @@ fun nominalWidthSp(
     word: WordInfo,
     baseSp: Float = 16f,
     rubyScale: Float = RUBY_SCALE,
+    selectedWordIndex: Int? = null,
     asciiEm: Float = 0.55f,
 ): Float {
     val base = advanceEm(word.token.surface, asciiEm) * baseSp
@@ -230,6 +234,7 @@ fun RubyText(
     tappable: Boolean = true,
     baseStyle: TextStyle = LocalTextStyle.current,
     rubyScale: Float = RUBY_SCALE,
+    selectedWordIndex: Int? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -289,7 +294,7 @@ fun RubyText(
                                 )
                             } else {
                                 Modifier
-                            },
+                            }.then(if (i == selectedWordIndex) Modifier.background(MaterialTheme.colorScheme.secondaryContainer).semantics { selected = true } else Modifier),
                             // An empty ruby for a kana word keeps the run's bases on one baseline.
                             ruby = if (!withRuby) {
                                 null
@@ -308,7 +313,7 @@ fun RubyText(
                                     )
                                 }
                             },
-                            base = { Text(bases[i], style = baseStyle) },
+                            base = { Text(bases[i], style = baseStyle, color = if (i == selectedWordIndex) MaterialTheme.colorScheme.onSecondaryContainer else Color.Unspecified) },
                         )
                     }
                 }

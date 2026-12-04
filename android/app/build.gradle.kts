@@ -47,8 +47,9 @@ android {
         applicationId = "net.ninjaruss.utasync"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -63,6 +64,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Test beside the published app instead of replacing its signed package and data.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-dev"
+        }
         release {
             // Null when no keystore is supplied; the build then produces an unsigned APK.
             signingConfig = signingConfigs.findByName("release")
@@ -108,4 +114,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
 }
