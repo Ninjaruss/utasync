@@ -283,14 +283,12 @@ Publication phase (owner explicitly requested Publish to GitHub): versionCode 2 
 (/tmp/utasync-v020-release-build.log); apksigner and jarsigner verified them. APK package remains
 net.ninjaruss.utasync and its certificate matches downloaded published v0.1.0. Verification record:
 /tmp/utasync-v020-release-verification.json. PR body prepared at /tmp/utasync-v020-pr.md.
-Git commit failed because 1Password's SSH commit signer timed out (failed to fill whole buffer).
-All 42 scoped files remain staged; the remote feature branch was created at unchanged cb99f1f,
-so none of this implementation has been pushed and no release is published. An async user
-question requests signing authorization. Preserve configured signing; do not bypass it.
-Next: when the user is ready, retry signed commit and push; create the PR, run normal CI and
-the existing Android release workflow on the branch as a dry run, merge after checks, tag
-v0.2.0, wait for the signed draft assets, verify certificate/package/version and publish that
-prerelease with the prepared notes. Publication is already authorized; do not ask again.
+Git signing authorization succeeded after retry. Implementation and release preparation are
+committed on codex/focus-passage-practice. Publication is authorized; do not ask again.
+Release procedure: push the branch, create the PR, pass normal CI and the existing Android
+release workflow dry run, merge, tag v0.2.0, verify signed draft assets and publish the prerelease
+with android/release-notes/v0.2.0.md. Consult GitHub for current PR/run/tag/publication state
+rather than interpreting this checkpoint as a live status record.
 Physical-phone and private real-song review remain separate unverified checks.
 Screenshots for selected-word study, all selected words, hidden lyrics, song end and the system
 Repeat control have been inspected in the chat visualization folder as native-*.png.
