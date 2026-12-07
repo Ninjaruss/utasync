@@ -66,7 +66,7 @@ export const displayMenuTriggerActive =
 
 /** Playhead-active lyric row (play mode + edit mode). */
 export const lyricRowPlayheadActive =
-  'ring-1 ring-inset ring-cinnabar-accent/25 bg-cinnabar-accent/[0.06]'
+  'ring-1 ring-inset ring-cinnabar-accent/60 bg-cinnabar-accent/[0.12]'
 
 /** Subtle highlight for lines inside an active A-B loop region. */
 export const lyricRowLoopRegion =

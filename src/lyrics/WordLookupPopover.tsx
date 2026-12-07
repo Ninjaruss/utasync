@@ -11,6 +11,9 @@ interface Props {
   /** Grammar pattern covering this word, when the line has one. */
   grammar?: { pattern: string; explanation: string }
   onClose: () => void
+  /** Offered only when this lookup interrupted a playing song. Closing stays paused. */
+  onResume?: () => void
+  onPanelRect?: (rect: DOMRect | null) => void
 }
 
 const CARD_WIDTH = 288 // w-72, for clamping the anchored position on-screen
@@ -19,9 +22,9 @@ const CARD_EST_HEIGHT = 160 // rough card height, for deciding when to flip abov
 /**
  * Compact tap-to-look-up dictionary card. Anchored under the tapped word on
  * wide viewports; a fixed bottom card on narrow ones so it never fights the
- * user's thumb. Playback keeps running; dismissed by tapping outside.
+ * user's thumb. The player owns pausing; playback resumes only on explicit action.
  */
-export function WordLookupPopover({ token, anchorRect, grammar, onClose }: Props) {
+export function WordLookupPopover({ token, anchorRect, grammar, onClose, onResume, onPanelRect }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   // Keyed by token so a new tap derives back to the loading state without a
   // synchronous setState inside the effect.
@@ -105,6 +108,16 @@ export function WordLookupPopover({ token, anchorRect, grammar, onClose }: Props
     for (const [prop, value] of Object.entries(style)) {
       el.style.setProperty(prop, typeof value === 'number' ? `${value}px` : String(value))
     }
+    // Definition length is known only after lookup. Keep long entries and the
+    // resume action on-screen instead of relying on the initial height estimate.
+    if (anchored) {
+      const rect = el.getBoundingClientRect()
+      if (rect.height > 0 && (rect.bottom > window.innerHeight - 8 || rect.top < 8)) {
+        el.style.bottom = ''
+        el.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - rect.height - 8))}px`
+      }
+    }
+    onPanelRect?.(anchored ? null : el.getBoundingClientRect())
   })
 
   // Nothing to show for punctuation-only tokens.
@@ -141,8 +154,8 @@ export function WordLookupPopover({ token, anchorRect, grammar, onClose }: Props
       label={`Dictionary entry for ${headword}`}
       panelRef={ref}
       className={[
-        anchored ? 'fixed w-72' : 'fixed inset-x-3 mx-auto max-w-sm',
-        'z-30 rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-1.5 shadow-xl text-left',
+        anchored ? 'fixed w-72 max-h-[calc(100dvh-1rem)]' : 'fixed inset-x-3 mx-auto max-w-sm max-h-[calc(100dvh-var(--player-dock-height,96px)-1.5rem)]',
+        'z-30 overflow-y-auto overscroll-contain rounded-xl border border-cinnabar-accent/60 bg-cinnabar-900 p-3 space-y-1.5 shadow-xl text-left',
       ].join(' ')}
     >
       {/* display:contents so this wrapper doesn't break the panel's space-y-1.5
@@ -208,6 +221,18 @@ export function WordLookupPopover({ token, anchorRect, grammar, onClose }: Props
       >
         jisho.org ↗
       </a>
+      {onResume && (
+        <div className="pt-2 space-y-2">
+          <p className="text-xs text-white/65">Song paused for word study.</p>
+          <button
+            type="button"
+            onClick={onResume}
+            className="min-h-11 px-4 rounded-lg bg-cinnabar-accent text-cinnabar-950 text-sm font-medium touch-manipulation"
+          >
+            Resume song
+          </button>
+        </div>
+      )}
       </div>
     </Overlay>
   )

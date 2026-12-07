@@ -69,7 +69,7 @@ export function linesFromPlainText(text: string): TimedLine[] {
 /**
  * The timed lines a paste would contribute IF its LRC timings are used, or null
  * when the paste is not a timed LRC or its timing is too partial to trust
- * (parseLRC yields fewer usable lines than plain text). Single source of truth
+ * (some physical lyric rows have no timing). Single source of truth
  * shared by linesFromPaste (resolution) and the "using your timings" UI (display
  * + count), so the two can never disagree.
  */
@@ -79,7 +79,10 @@ export function pastedLrcTimedLines(pasted: string): TimedLine[] | null {
     .map((l) => ({ ...l, original: stripInlineFurigana(l.original) }))
     .filter((l) => l.original.trim().length > 0)
   const plain = linesFromPlainText(pasted)
-  if (timed.length > 0 && timed.length >= plain.length) return timed
+  // Repeated tags expand into several timed occurrences of ONE physical row.
+  // They must not make an untimed neighboring row look covered and drop its words.
+  const timedRows = pasted.split('\n').filter((row) => parseLRC(row).length > 0).join('\n')
+  if (timed.length > 0 && linesFromPlainText(timedRows).length >= plain.length) return timed
   return null
 }
 

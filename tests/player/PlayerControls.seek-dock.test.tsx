@@ -55,6 +55,16 @@ describe('SeekBar accessibility', () => {
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Seek' }), { key: 'ArrowLeft' })
     expect(onSeek).toHaveBeenLastCalledWith(0)
   })
+
+  it('seeks to the start and end with Home and End', () => {
+    const onSeek = vi.fn()
+    render(<PlayerControls {...baseProps} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: 'Seek' })
+    fireEvent.keyDown(slider, { key: 'Home' })
+    expect(onSeek).toHaveBeenLastCalledWith(0)
+    fireEvent.keyDown(slider, { key: 'End' })
+    expect(onSeek).toHaveBeenLastCalledWith(120)
+  })
 })
 
 describe('player dock height CSS variable', () => {

@@ -55,6 +55,15 @@ describe('seeking a lyric line from the keyboard', () => {
 })
 
 describe('placing an A–B loop point from a lyric line', () => {
+  it('keeps the next step visible after the loop controls close', () => {
+    const { rerender } = render(<LyricDisplay onLineClick={vi.fn()} armingAB="a" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Tap a lyric line to set loop start (A).')
+    rerender(<LyricDisplay onLineClick={vi.fn()} armingAB="b" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Tap a lyric line to set loop end (B).')
+    rerender(<LyricDisplay onLineClick={vi.fn()} />)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('makes every line a control while a loop point is being armed', () => {
     render(<LyricDisplay onLineClick={vi.fn()} armingAB="a" />)
     expect(screen.getByRole('button', { name: /set loop point a at 雪が降る/i })).toBeTruthy()

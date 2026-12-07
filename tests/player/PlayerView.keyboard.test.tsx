@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { db } from '../../src/core/db/schema'
 import { PlayerView } from '../../src/player/PlayerView'
 import { linePlaybackStart } from '../../src/lyrics/lineTiming'
 import type { TimedLine } from '../../src/core/types'
+import { usePlayerStore } from '../../src/player/PlayerStore'
+import { useLyricsStore } from '../../src/lyrics/LyricsStore'
 
 const play = vi.fn()
 const pause = vi.fn()
@@ -27,6 +29,8 @@ vi.mock('../../src/player/AudioEngine', () => ({
 }))
 
 beforeEach(async () => {
+  usePlayerStore.setState({ currentSongId: null, playbackState: 'idle', position: 0, duration: 0 })
+  useLyricsStore.setState({ lines: [], activeLine: -1 })
   play.mockClear()
   pause.mockClear()
   seek.mockClear()
@@ -41,6 +45,42 @@ beforeEach(async () => {
 })
 
 describe('PlayerView keyboard shortcuts', () => {
+  it('uses lyric swipes to seek without changing paused or playing state', async () => {
+    await db.songs.update('song1', { 'lyrics.lines': [
+      { startTime: 1, endTime: 3, original: 'First', translation: '' },
+      { startTime: 3, endTime: 6, original: 'Second', translation: '' },
+      { startTime: 6, endTime: 9, original: 'Last', translation: '' },
+    ] })
+    render(<PlayerView songId="song1" onBack={vi.fn()} />)
+    await screen.findByText('First')
+    fireEvent.click(screen.getByText('First'))
+    await waitFor(() => expect(seek).toHaveBeenCalled())
+    play.mockClear()
+    pause.mockClear()
+    const region = screen.getByRole('region', { name: 'Lyrics' })
+    const swipe = (from: number, to: number) => {
+      fireEvent.touchStart(region, { touches: [{ identifier: 1, clientX: from, clientY: 120 }] })
+      fireEvent.touchEnd(region, { touches: [], changedTouches: [{ identifier: 1, clientX: to, clientY: 120 }] })
+    }
+    for (const playbackState of ['paused', 'playing'] as const) {
+      act(() => {
+        usePlayerStore.setState({ playbackState })
+        useLyricsStore.setState({ activeLine: 0 })
+      })
+      swipe(220, 100)
+      expect(seek).toHaveBeenLastCalledWith(2.82)
+      expect(useLyricsStore.getState().activeLine).toBe(1)
+      expect(usePlayerStore.getState().playbackState).toBe(playbackState)
+      swipe(100, 220)
+      expect(seek.mock.calls.at(-1)?.[0]).toBeCloseTo(0.82)
+      expect(useLyricsStore.getState().activeLine).toBe(0)
+      expect(usePlayerStore.getState().playbackState).toBe(playbackState)
+    }
+    expect(play).not.toHaveBeenCalled()
+    expect(pause).not.toHaveBeenCalled()
+    act(() => usePlayerStore.setState({ playbackState: 'paused' }))
+  })
+
   it('toggles playback with spacebar after clicking lyrics', async () => {
     render(<PlayerView songId="song1" onBack={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('hello')).toBeTruthy())

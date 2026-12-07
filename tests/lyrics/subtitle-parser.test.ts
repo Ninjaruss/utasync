@@ -52,6 +52,13 @@ describe('parseSubtitle', () => {
     expect(lines[0]).toMatchObject({ startTime: 1, original: 'Hello' })
   })
 
+  it('imports repeated LRC occurrences with a global offset', () => {
+    const lines = parseSubtitle('[00:12.00][01:30.00]Synthetic chorus\n[offset:500]', 'synthetic.lrc')
+    expect(lines.map((l) => [l.startTime, l.original])).toEqual([
+      [11.5, 'Synthetic chorus'], [89.5, 'Synthetic chorus'],
+    ])
+  })
+
   it('falls back to plain text for unknown extensions', () => {
     const lines = parseSubtitle('raw line one\nraw line two', 'notes.txt')
     expect(lines).toEqual([

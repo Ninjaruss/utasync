@@ -99,6 +99,15 @@ describe('mobile play-mode control dock', () => {
     expect(screen.queryByRole('slider', { name: 'Volume' })).toBeNull()
   })
 
+  it('explains how to add the first saved loop on mobile', () => {
+    render(<PlayerControls {...baseProps}
+      onTogglePlaylist={vi.fn()} onLoadPlaylistEntry={vi.fn()} onMovePlaylistEntry={vi.fn()}
+      onRemovePlaylistEntry={vi.fn()} onRenamePlaylistEntry={vi.fn()} onClearPlaylist={vi.fn()}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: 'Saved loops' }))
+    expect(screen.getByText('Set A and B, then tap Save to add loops here.')).toBeTruthy()
+  })
+
   it.each(['a', 'b'] as const)('reveals the lyrics after arming loop point %s', (point) => {
     const onToggleArm = vi.fn()
     render(<PlayerControls {...baseProps} onToggleArm={onToggleArm} />)
@@ -134,7 +143,24 @@ describe('mobile play-mode control dock', () => {
     render(<PlayerControls {...baseProps} />)
     fireEvent.click(screen.getByRole('button', { name: 'Loop' }))
     expect(document.activeElement?.getAttribute('aria-label')).not.toBe('Close')
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Dismiss controls')
+    // The approved shortcut routing now focuses its requested section after
+    // the modal's initial focus; keep the original hidden-backdrop safeguard.
+    expect(screen.getByRole('region', { name: 'A-B Loop' })).toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it.each([
+    ['Loop', 'A-B Loop'], ['Speed 100 percent', 'Playback speed'], ['Saved loops', 'Saved loops'],
+  ])('opens %s at its own section and restores the opener on dismissal', (shortcut, region) => {
+    render(<PlayerControls {...baseProps} />)
+    const trigger = screen.getByRole('button', { name: shortcut, exact: true })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const section = within(screen.getByRole('dialog', { name: 'Controls' })).getByRole('region', { name: region })
+    expect(section).toContainElement(document.activeElement as HTMLElement)
+    if (region === 'Playback speed') expect(document.activeElement).toBe(within(section).getByRole('slider', { name: 'Playback speed' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Controls' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 
   it('marks the Loop chip active when an AB point is set', () => {
