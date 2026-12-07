@@ -72,6 +72,20 @@ describe('linesFromPaste', () => {
     expect(lines.every((l) => l.startTime > 0)).toBe(true)
   })
 
+  it('uses both repeat times from one physical lyric row', () => {
+    const lines = linesFromPaste('[00:12.00][01:30.00]Synthetic chorus')
+    expect(lines.map((l) => [l.startTime, l.original])).toEqual([
+      [12, 'Synthetic chorus'], [90, 'Synthetic chorus'],
+    ])
+  })
+
+  it('does not let repeated timestamps hide an untimed physical row', () => {
+    const lines = linesFromPaste('[00:12.00][01:30.00]Synthetic chorus\nSynthetic untimed words')
+    expect(lines.map((l) => [l.startTime, l.original])).toEqual([
+      [0, 'Synthetic chorus'], [0, 'Synthetic untimed words'],
+    ])
+  })
+
   it('falls back to plain text (t=0) when the paste is not timed', () => {
     const lines = linesFromPaste('first line\nsecond line')
     expect(lines.map((l) => l.original)).toEqual(['first line', 'second line'])

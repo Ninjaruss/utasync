@@ -46,6 +46,17 @@ beforeEach(async () => {
 // deliberately focused. That is how Space stopped activating any button in the
 // app, and how arrows inside an open sheet seeked the song underneath.
 describe('PlayerView shortcuts yield to whatever owns the keystroke', () => {
+  it('leaves browser and system shortcuts alone', async () => {
+    render(<PlayerView songId="song1" onBack={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('hello')).toBeTruthy())
+    for (const modifier of ['metaKey', 'ctrlKey', 'altKey']) {
+      fireEvent.keyDown(document.body, { key: 'ArrowLeft', [modifier]: true })
+      fireEvent.keyDown(document.body, { key: ' ', code: 'Space', [modifier]: true })
+    }
+    expect(seek).not.toHaveBeenCalled()
+    expect(play).not.toHaveBeenCalled()
+  })
+
   it('leaves Space alone when a button has focus', async () => {
     render(<PlayerView songId="song1" onBack={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('hello')).toBeTruthy())

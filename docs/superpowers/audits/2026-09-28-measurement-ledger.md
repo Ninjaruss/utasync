@@ -2678,3 +2678,52 @@ Physical-phone deep sleep/battery policy, real-song listening/usability, TalkBac
 remain unverified. This is not a guarantee about the reporting phone or audible loop accuracy.
 No release has been published. Other unchanged modules retain the earlier L73 evidence; they
 were not rerun merely to increase the total for this follow-up.
+
+## L77 — web lyric navigation and LRC import repairs (CONTRACT CHECKS, NO ALIGNMENT CLAIM)
+
+2026-12-08. Owner approved the focused maintenance pass following the UX/accuracy review.
+No alignment model, onset estimator, stored song timing, or threshold was changed.
+
+| Case | Before | After |
+| --- | --- | --- |
+| Step from a timed lyric into an untimed row | Seeks to 0; selected words disappear as current | Selects words independently; audio position and loops retained |
+| Next in a timed mid-song gap | Goes to first lyric | Goes to next timed lyric relative to playback position |
+| `[00:12.00][01:30.00]Synthetic chorus` | One row at 12 s; leftover tag in text | Two occurrences at 12 s and 90 s |
+| `[offset:1000]` and a 12 s tag | 13 s on web, 11 s on Android | 11 s on both, for new imports |
+| Offset metadata after lyric rows | Does not affect earlier rows | Applies globally |
+
+Offset sign follows native parsing and FFmpeg's primary `lrcdec.c` implementation
+(`pts = ts_start - ts_offset`, https://ffmpeg.org/doxygen/trunk/lrcdec_8c_source.html#l00216).
+The former negative-offset test encoded the reversed web behavior; its expectation was
+intentionally corrected and both signs, clamping, metadata-last and export/reimport were added.
+Existing resolved song timings are not migrated. Repeated tags cannot hide an untimed paste row.
+
+Checks: 270 affected player/display/navigation/parser/import/export tests passed in 42 suites;
+additional source-builder coverage passed in the scoped parser run. TypeScript and scoped lint
+passed (one existing hook warning). Production bundle/PWA build passed with publicDir disabled
+because the existing benchmark audio symlink prevents normal public-asset copying.
+The real-song untimed-swipe repro now preserves its rounded 131 s position instead of seeking 0.
+A synthetic WAV fixture in the actual player passed 12 live checks; the actual Replace lyrics
+paste flow imported both repeated occurrences with an offset, persisted, and survived reload.
+Phone manual-selection layout was inspected at 390x844. Temporary harnesses stay in ignored
+`.cache/ui-review/`; no copyrighted text was added to tests or this report.
+
+These are import/navigation contracts, not a before/after sung-onset benchmark. ADR-0006 still
+bars an accuracy certification from the current incomplete/draft corpus. The AI pipeline was
+not rerun, and no claim of improved automatic alignment or physical-device gesture accuracy is made.
+
+## L78 — web lyric swipe guard measurements (SYNTHETIC CONTRACTS)
+
+2026-12-08. The owner's approved swipe controls introduce a 56 px minimum horizontal
+travel, 1.5 horizontal/vertical ratio, 24 px screen-edge exclusion, 12 px vertical-lock
+threshold, 700 ms maximum gesture duration and 500 ms post-swipe pointer-click guard.
+These are initial interaction choices, not thresholds tuned against physical-phone trials.
+
+Reproduce with `npx vitest run tests/lyrics/LyricDisplay.swipe.test.tsx`:
+120 px horizontal travel steps once in each direction; 20 px travel, a 140 px vertical
+scroll, a 100/80 px diagonal and gestures beginning 10 px from either edge do not step.
+A 60 px vertical movement stays locked even if release is horizontal. A 1000 ms gesture,
+multiple touches, cancellation and text selection do not step. An immediate synthetic
+pointer click is suppressed; a fresh tap and keyboard activation remain available.
+These measurements cover the guarded behaviors, not exact cutoff calibration or device
+usability. A physical-phone trial remains necessary before claiming those properties.

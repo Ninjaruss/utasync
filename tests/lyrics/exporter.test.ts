@@ -20,6 +20,17 @@ describe('lineHasTiming', () => {
 })
 
 describe('exportLRC', () => {
+  it('round-trips resolved offsets and repeat occurrences without applying the offset twice', () => {
+    for (const offset of [-500, 0, 500]) {
+      const imported = parseLRC(`[00:12.00][01:30.00]Synthetic chorus\n[offset:${offset}]`)
+      const exported = exportLRC(imported)
+      const reimported = parseLRC(exported)
+      expect(exported).not.toContain('[offset:')
+      expect(reimported.map((l) => [l.startTime, l.original]))
+        .toEqual(imported.map((l) => [l.startTime, l.original]))
+    }
+  })
+
   it('produces valid LRC format', () => {
     const lrc = exportLRC(lines)
     expect(lrc).toContain('[00:12.50]')

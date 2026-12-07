@@ -109,18 +109,18 @@ function formatTime(s: number): string {
 
 function SkipBackIcon({ className = 'w-[1.1em] h-[1.1em]' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      <path d="M6 5h2.2v14H6z" />
-      <path d="M20 5v14L9.2 12z" />
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path d="M4 9a8 8 0 1 1 0 6M4 4v5h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <text x="12" y="16" textAnchor="middle" fill="currentColor" fontSize="11" fontWeight="600">5</text>
     </svg>
   )
 }
 
 function SkipForwardIcon({ className = 'w-[1.1em] h-[1.1em]' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      <path d="M15.8 5H18v14h-2.2z" />
-      <path d="M4 5v14l10.8-7z" />
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <text x="12" y="16" textAnchor="middle" fill="currentColor" fontSize="11" fontWeight="600">5</text>
     </svg>
   )
 }
@@ -188,7 +188,7 @@ function SeekBar({ progress, duration, onSeek }: { progress: number; duration: n
       aria-valuenow={Math.round(position)}
       aria-valuetext={formatTime(position)}
       tabIndex={0}
-      className="group py-4 -my-2 touch-manipulation cursor-pointer"
+      className="group py-4 -my-2 touch-manipulation cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar-accent"
       onPointerDown={(e) => {
         dragging.current = true
         ;(e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId)
@@ -205,6 +205,9 @@ function SeekBar({ progress, duration, onSeek }: { progress: number; duration: n
         } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
           e.preventDefault()
           onSeek(Math.min(duration, position + 5))
+        } else if (e.key === 'Home' || e.key === 'End') {
+          e.preventDefault()
+          onSeek(e.key === 'Home' ? 0 : duration)
         }
       }}
     >
@@ -215,7 +218,7 @@ function SeekBar({ progress, duration, onSeek }: { progress: number; duration: n
         />
         <div
           aria-hidden
-          className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-sm opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-150 ease-out pointer-events-none"
+          className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-sm opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity duration-150 ease-out pointer-events-none"
           style={{ left: `calc(${progress * 100}% - 6px)` }}
         />
       </div>
@@ -257,6 +260,7 @@ function TransportButtons({
         onClick={() => onSeek(Math.max(0, position - 5))}
         className={`${skipClass} flex items-center justify-center text-white/70 hover:text-white touch-manipulation transition-colors duration-150 ease-out active:scale-[0.96]`}
         aria-label="Rewind 5 seconds"
+        title="Rewind 5 seconds"
       >
         <SkipBackIcon />
       </button>
@@ -266,6 +270,7 @@ function TransportButtons({
         className={`${playClass} rounded-full bg-cinnabar-accent text-cinnabar-950 flex items-center justify-center touch-manipulation transition-[transform,box-shadow] duration-150 ease-out active:scale-[0.96]`}
         style={{ boxShadow: '0 0 18px rgba(248,113,113,0.35)' }}
         aria-label={playbackState === 'playing' ? 'Pause playback' : 'Start playback'}
+        title={playbackState === 'playing' ? 'Pause playback (Space)' : 'Start playback (Space)'}
       >
         <span className={playbackState === 'playing' ? '' : 'pl-0.5'} aria-hidden>
           {playbackState === 'playing' ? <PauseIcon /> : <PlayIcon />}
@@ -276,6 +281,7 @@ function TransportButtons({
         onClick={() => onSeek(Math.min(duration, position + 5))}
         className={`${skipClass} flex items-center justify-center text-white/70 hover:text-white touch-manipulation transition-colors duration-150 ease-out active:scale-[0.96]`}
         aria-label="Forward 5 seconds"
+        title="Forward 5 seconds"
       >
         <SkipForwardIcon />
       </button>
@@ -855,7 +861,7 @@ function ABLoopPlaylistControls({
         </button>
       )}
 
-      {!hasEntries && !compactMobile && (
+      {!hasEntries && (
         <p className="text-[10px] text-white/55 text-pretty">
           Set A and B, then tap Save to add loops here.
         </p>
@@ -1385,13 +1391,25 @@ function SavedLoopsPanelSection({
  */
 function MobileControlsSheet({
   title = 'Controls',
+  initialSection,
   onClose,
   children,
 }: {
   title?: string
+  initialSection: 'loop' | 'speed' | 'saved'
   onClose: () => void
   children: ReactNode
 }) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  // Runs after Overlay's initial focus, keeping its opener/restore and focus
+  // trap intact while landing on the shortcut's requested control.
+  useEffect(() => {
+    const section = contentRef.current?.querySelector<HTMLElement>(`[data-control-section="${initialSection}"]`)
+    const target = section?.querySelector<HTMLElement>(initialSection === 'speed' ? 'input[type="range"]' : 'button')
+    target?.focus({ preventScroll: true })
+    section?.scrollIntoView({ block: 'start', behavior: 'auto' })
+  }, [initialSection])
+
   return createPortal(
     <Overlay onClose={onClose} label={title}>
       {/* A sibling, not an ancestor, of the panel — so a click on the panel
@@ -1406,18 +1424,18 @@ function MobileControlsSheet({
         className="absolute inset-0 bg-black/50 backdrop-blur-[1px] transition-opacity duration-150 ease-out"
       />
       <div
-        className="relative w-full rounded-t-2xl border-t border-cinnabar-900 bg-cinnabar-950 shadow-2xl shadow-black/50 max-h-[75dvh] overflow-y-auto overscroll-contain"
+        className="relative w-full rounded-t-2xl border-t border-cinnabar-900 bg-cinnabar-950 shadow-2xl shadow-black/50 max-h-[75dvh] flex flex-col"
         style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 12px), 12px)' }}
       >
         <button
           type="button"
           aria-label="Dismiss controls"
           onClick={onClose}
-          className="w-full min-h-11 flex items-center justify-center touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
+          className="w-full shrink-0 min-h-11 flex items-center justify-center touch-manipulation transition-transform duration-150 ease-out active:scale-[0.98]"
         >
           <span aria-hidden className="block h-1 w-10 rounded-full bg-white/20" />
         </button>
-        <div className="flex items-center justify-between gap-2 px-4 pb-2">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-4 pb-2">
           <h2 className="text-[11px] font-medium uppercase tracking-wide text-white/55">{title}</h2>
           <button
             type="button"
@@ -1428,7 +1446,7 @@ function MobileControlsSheet({
             <span aria-hidden className="text-lg leading-none">✕</span>
           </button>
         </div>
-        <div className="flex flex-col gap-2 px-3 pb-3">{children}</div>
+        <div ref={contentRef} className="min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2 px-3 pb-3">{children}</div>
       </div>
     </Overlay>,
     document.body,
@@ -1489,6 +1507,7 @@ export function PlayerControls({
   // Speed + Saved sections open by default inside it, independent of the
   // desktop accordion wiring above.
   const [controlsOpen, setControlsOpen] = useState(false)
+  const [controlsSection, setControlsSection] = useState<'loop' | 'speed' | 'saved'>('loop')
   const [sheetLoopOpen, setSheetLoopOpen] = useState(true)
   const [sheetSpeedOpen, setSheetSpeedOpen] = useState(true)
   const [sheetSavedOpen, setSheetSavedOpen] = useState(true)
@@ -1544,12 +1563,13 @@ export function PlayerControls({
     if (next && !isDesktop) setSavedLoopsOpen(false)
   }
 
-  const openControls = () => {
+  const openControls = (section: 'loop' | 'speed' | 'saved') => {
     // Re-open all sections each time the sheet is summoned so it always lands
     // fully expanded regardless of how it was left last time.
     setSheetLoopOpen(true)
     setSheetSpeedOpen(true)
     setSheetSavedOpen(true)
+    setControlsSection(section)
     setControlsOpen(true)
   }
   const closeControls = () => setControlsOpen(false)
@@ -1667,6 +1687,18 @@ export function PlayerControls({
         )}
       </section>
 
+      {isDesktop && (
+        <details className="mt-2 text-xs text-white/65">
+          <summary className="min-h-11 py-3 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar-accent">Keyboard shortcuts</summary>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 pb-3">
+            <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+            <dt><kbd>← / →</kbd></dt><dd>Seek 5 seconds</dd>
+            <dt><kbd>↑ / ↓</kbd></dt><dd>Previous / next lyric</dd>
+          </dl>
+          <p className="pb-3 leading-relaxed">When a control has focus, keys operate that control. On the seek bar, Home / End jump to the start / end.</p>
+        </details>
+      )}
+
       {mode === 'play' && (isDesktop ? (
         <div
           className={[
@@ -1720,7 +1752,7 @@ export function PlayerControls({
             <div role="group" aria-label="Playback shortcuts" className="flex items-stretch gap-1.5">
               <button
                 type="button"
-                onClick={openControls}
+                onClick={() => openControls('loop')}
                 aria-label="Loop"
                 aria-haspopup="dialog"
                 className={[
@@ -1740,7 +1772,7 @@ export function PlayerControls({
               </button>
               <button
                 type="button"
-                onClick={openControls}
+                onClick={() => openControls('speed')}
                 aria-label={`Speed ${speedPct} percent`}
                 aria-haspopup="dialog"
                 className={[
@@ -1753,7 +1785,7 @@ export function PlayerControls({
               </button>
               <button
                 type="button"
-                onClick={openControls}
+                onClick={() => openControls('saved')}
                 aria-label="Saved loops"
                 aria-haspopup="dialog"
                 className={[
@@ -1768,8 +1800,9 @@ export function PlayerControls({
           </div>
 
           {controlsOpen && (
-            <MobileControlsSheet onClose={closeControls}>
+            <MobileControlsSheet initialSection={controlsSection} onClose={closeControls}>
               <CompactVolume volumePct={volumePct} onVolumeChange={onVolumeChange} />
+              <div data-control-section="loop">
               <CollapsibleABLoopSection
                 abLoop={abLoop}
                 armingAB={armingAB}
@@ -1788,6 +1821,8 @@ export function PlayerControls({
                 canSave={canSaveToPlaylist}
                 onSave={onSaveToPlaylist}
               />
+              </div>
+              <div data-control-section="speed">
               <CollapsibleSpeedSection
                 speedPct={speedPct}
                 speed={speed}
@@ -1796,6 +1831,8 @@ export function PlayerControls({
                 expanded={sheetSpeedOpen}
                 onExpandedChange={setSheetSpeedOpen}
               />
+              </div>
+              <div data-control-section="saved">
               <SavedLoopsPanelSection
                 open={sheetSavedOpen}
                 onToggle={() => setSheetSavedOpen((v) => !v)}
@@ -1806,7 +1843,12 @@ export function PlayerControls({
               >
                 {savedLoopsChildren}
               </SavedLoopsPanelSection>
+              </div>
               {moreMenu}
+              <details className="text-xs text-white/65">
+                <summary className="min-h-11 py-3 cursor-pointer">Lyric navigation help</summary>
+                <p className="pb-3 leading-relaxed">Swipe left for the next lyric and right for the previous. Scroll up or down to browse. Selecting an untimed lyric leaves the audio where it is.</p>
+              </details>
             </MobileControlsSheet>
           )}
         </>

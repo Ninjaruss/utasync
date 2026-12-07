@@ -67,7 +67,8 @@ import { applyLineTextPatch } from '../lyrics/lineOps'
 import { reconcileLinesReadingsAsync, reconcileLineReadingsAsync } from '../ai-pipeline/readingReconciler'
 import { fixAdjacentTranslationOrder } from '../ai-pipeline/translationOrder'
 import { LoadingOverlay } from '../core/ui/LoadingOverlay'
-import { linePlaybackStart } from '../lyrics/lineTiming'
+import { lineHasTiming, linePlaybackStart } from '../lyrics/lineTiming'
+import { adjacentLyricLine } from '../lyrics/lineNavigation'
 import { hasClozeBlanks } from '../cloze/ClozeEngine'
 import { abPairError, abLoopPatchFromLineTap, isValidABPair } from './abLoopUtils'
 import { exportAbLoopClip, exportAbLoopPlaylistClip, abLoopHasTimedLyrics, abLoopPlaylistHasTimedLyrics, getValidPlaylistExportSegments, lyricHintForAbLoop } from './abLoopExport'
@@ -533,6 +534,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
       if (cancelled) return
 
       setSong(loaded)
+      useLyricsStore.setState({ selectedLine: null })
       setLines(loaded.lyrics.lines)
       setLocalAudioLoadFailed(false)
       // Opening a different song starts from the top; reopening the same song
@@ -970,27 +972,23 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
     }
   }
 
-  /** Jump to a lyric by index; sets activeLine directly so untimed lines still highlight correctly. */
+  /** Untimed words can be browsed without inventing an audio position or stopping a loop. */
   const goToLyricLine = (index: number) => {
     const lyricLines = useLyricsStore.getState().lines
     if (index < 0 || index >= lyricLines.length) return
+    if (!lineHasTiming(lyricLines[index])) {
+      useLyricsStore.setState({ selectedLine: index })
+      return
+    }
+    useLyricsStore.setState({ selectedLine: null })
     interruptPracticeLoops()
-    useLyricsStore.setState({ activeLine: index })
     seek(linePlaybackStart(lyricLines[index]))
   }
 
-  const stepLyricLine = (delta: number) => {
-    const { lines: lyricLines, activeLine } = useLyricsStore.getState()
-    if (lyricLines.length === 0) return
-    let next: number
-    if (activeLine < 0) {
-      if (delta < 0) return
-      next = 0
-    } else {
-      next = activeLine + delta
-    }
-    if (next < 0 || next >= lyricLines.length) return
-    goToLyricLine(next)
+  const stepLyricLine = (delta: -1 | 1) => {
+    const { lines: lyricLines, activeLine, selectedLine } = useLyricsStore.getState()
+    const next = adjacentLyricLine(lyricLines, activeLine, selectedLine, usePlayerStore.getState().position, delta)
+    if (next !== null) goToLyricLine(next)
   }
 
   const onScrubStart = () => {
@@ -1459,7 +1457,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
   useEffect(() => {
     if (alignMode) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target)) return
 
       if (e.code === 'Space' || e.key === ' ') {
         e.preventDefault()
@@ -1470,6 +1468,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
 
       if (e.code === 'ArrowLeft' || e.key === 'ArrowLeft') {
         e.preventDefault()
+        useLyricsStore.setState({ selectedLine: null })
         interruptPracticeLoops()
         const pos = usePlayerStore.getState().position
         seek(Math.max(0, pos - SEEK_STEP_SEC))
@@ -1478,6 +1477,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
 
       if (e.code === 'ArrowRight' || e.key === 'ArrowRight') {
         e.preventDefault()
+        useLyricsStore.setState({ selectedLine: null })
         interruptPracticeLoops()
         const pos = usePlayerStore.getState().position
         const end = Math.max(duration, engine.duration ?? 0)
@@ -1902,7 +1902,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
                 Re-align
               </button>
             )}
-            <span className="text-xs text-white/60">or tap a line as it plays to fix it</span>
+            <span className="text-xs text-white/60">or adjust a line&apos;s timing in Edit</span>
           </span>
         </Banner>
       )}
@@ -1956,6 +1956,18 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
         <div className="flex flex-1 min-h-0 flex-col min-w-0">
           {mode === 'play' ? (
             <LyricDisplay
+              key={songId}
+              onStepLine={stepLyricLine}
+              onStudyStart={() => {
+                const wasPlaying = usePlayerStore.getState().playbackState === 'playing'
+                if (wasPlaying) pausePlayback()
+                return wasPlaying
+              }}
+              onStudyResume={() => {
+                if (!canPlayback || usePlayerStore.getState().playbackState === 'playing') return
+                if (isYouTube) ytRef.current?.play(); else engine.play()
+                setPlaybackState('playing')
+              }}
               abLoop={abLoop}
               armingAB={armingAB}
               position={position}
@@ -1968,6 +1980,10 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
               onChooseRepair={handleChooseRepair}
               onLineClick={(line) => {
               if (armingAB) {
+                if (!lineHasTiming(line)) {
+                  toast('This line has no timing yet. Choose a timed line, or add timing in Edit.', 'warning')
+                  return
+                }
                 const patch = abLoopPatchFromLineTap(armingAB, line, abLoop)
                 const next = { ...abLoop, ...patch }
                 setABLoop(patch)
@@ -1980,10 +1996,8 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
                 // loop would never actually loop even though the UI says "Looping".
                 seek(isValidABPair(next.a, next.b) ? next.a! : t)
               } else {
-                interruptPracticeLoops()
                 const idx = useLyricsStore.getState().lines.indexOf(line)
-                if (idx >= 0) useLyricsStore.setState({ activeLine: idx })
-                seek(linePlaybackStart(line))
+                if (idx >= 0) goToLyricLine(idx)
               }
             }} />
           ) : (
@@ -2057,7 +2071,7 @@ export function PlayerView({ songId, onBack, onSettings, autoAlignOnOpen = false
           armingAB={armingAB}
           abLoopError={abLoopError}
           onTogglePlay={togglePlay}
-          onSeek={seek}
+          onSeek={(time) => { useLyricsStore.setState({ selectedLine: null }); seek(time) }}
           onToggleArm={toggleArm}
           onClearAB={() => setABLoop({ a: null, b: null })}
           showAbExport={localAudioPlayable && mode === 'play' && isValidABPair(abLoop.a, abLoop.b)}

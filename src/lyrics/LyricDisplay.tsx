@@ -15,13 +15,17 @@ import { TranslationRepairPopover, type RepairCandidate } from './TranslationRep
 import { hasJapanese } from '../language/japanese/wordLookup'
 import { prefersReducedMotion } from '../core/ui/reducedMotion'
 import { groupRanges } from './translationGroups'
+import { useLyricSwipe } from './useLyricSwipe'
+import { lineHasTiming } from './lineTiming'
 
 const lyricTextTransition =
   'transition-[color,font-size,font-weight,text-shadow] duration-300 ease-out'
 const lyricLineTransition =
-  'transition-[padding,background-color] duration-300 ease-out'
+  'transition-[padding] duration-300 ease-out'
 
 type HoveredPair = { source?: number; target?: number }
+
+type StudyWordTap = WordTap & { lineIndex: number; original: string; startTime: number; canResume: boolean }
 
 interface WordTap {
   token: Token
@@ -140,6 +144,9 @@ function ColoredTokens({
 
 interface Props {
   onLineClick: (line: TimedLine) => void
+  onStepLine?: (delta: -1 | 1) => void
+  onStudyStart?: () => boolean
+  onStudyResume?: () => void
   abLoop?: ABLoop
   position?: number
   playlistActive?: boolean
@@ -169,9 +176,10 @@ interface Props {
 }
 
 /** Renders the Japanese (primary) text honoring the furigana/romaji mode. */
-function PrimaryText({ line, isActive, furiganaMode, readingMode, colored, hovered, onHover, onWordTap, cloze }: {
+function PrimaryText({ line, isActive, isSelected = false, furiganaMode, readingMode, colored, hovered, onHover, onWordTap, cloze }: {
   line: TimedLine
   isActive: boolean
+  isSelected?: boolean
   furiganaMode: FuriganaMode
   readingMode: ReadingMode
   colored: boolean
@@ -181,7 +189,7 @@ function PrimaryText({ line, isActive, furiganaMode, readingMode, colored, hover
   /** Set on the active line while cloze drilling. */
   cloze?: { difficulty: ClozeDifficulty; revealed: boolean }
 }) {
-  const sizeClass = isActive ? 'text-xl sm:text-2xl font-semibold text-white' : 'text-base font-normal text-white/55 group-hover:text-white/75'
+  const sizeClass = isActive || isSelected ? 'text-xl sm:text-2xl font-semibold text-white' : 'text-base font-normal text-white/55 group-hover:text-white/75'
   const lineHoverClass = 'group-hover:underline decoration-white/30 underline-offset-4'
   const showFurigana = furiganaMode === 'furigana'
   const useTokenRender = line.tokens && line.tokens.length > 0 && (colored || showFurigana || (!!onWordTap && hasJapanese(line.original)))
@@ -293,11 +301,13 @@ function loopHighlightClass(highlight: LyricLoopHighlight | null, isActive: bool
   }
 }
 
-function Line({ line, lineIndex, isActive, loopHighlight, onLineClick, lineRef, onWordTap, armingAB, cloze, onReveal, groupRole = 'solo', flagged = false, onFetchRepairCandidates, onChooseRepair }: {
+function Line({ line, lineIndex, isActive, isSelected, isStudied, loopHighlight, onLineClick, lineRef, onWordTap, armingAB, cloze, onReveal, groupRole = 'solo', flagged = false, onFetchRepairCandidates, onChooseRepair }: {
   line: TimedLine
   /** This row's position in `lines` — identifies it to the repair callbacks. */
   lineIndex: number
   isActive: boolean
+  isSelected: boolean
+  isStudied: boolean
   loopHighlight: LyricLoopHighlight | null
   onLineClick: (line: TimedLine) => void
   lineRef?: React.Ref<HTMLDivElement>
@@ -441,10 +451,10 @@ function Line({ line, lineIndex, isActive, loopHighlight, onLineClick, lineRef, 
    * button inside a button is invalid, and there is nothing to seek to on the
    * line you are already on. While a loop point is being armed every row is a
    * target, including the active one, so word lookup steps aside. */
-  const rowIsControl = !isActive || !!armingAB
+  const rowIsControl = (!isActive && !isStudied && !(isSelected && onWordTap)) || !!armingAB
   const rowLabel = armingAB
     ? `Set loop point ${armingAB.toUpperCase()} at ${line.original || line.translation}`
-    : `Jump to ${line.original || line.translation}`
+    : lineHasTiming(line) ? `Jump to ${line.original || line.translation}` : `Select untimed lyric: ${line.original || line.translation}`
 
   return (
     <div
@@ -453,7 +463,9 @@ function Line({ line, lineIndex, isActive, loopHighlight, onLineClick, lineRef, 
        * is glowing, not just which text, to tell a stale highlight from a glow
        * that leaked onto the wrong row. */
       data-line-index={lineIndex}
-      onClick={() => onLineClick(line)}
+      data-selected={isSelected || undefined}
+      aria-current={isActive ? 'true' : undefined}
+      onClick={(e) => { e.stopPropagation(); onLineClick(line) }}
       role={rowIsControl ? 'button' : undefined}
       tabIndex={rowIsControl ? 0 : undefined}
       aria-label={rowIsControl ? rowLabel : undefined}
@@ -463,20 +475,30 @@ function Line({ line, lineIndex, isActive, loopHighlight, onLineClick, lineRef, 
         onLineClick(line)
       } : undefined}
       className={[
-        'group cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar-accent/60',
+        'group relative cursor-pointer rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar-accent/60',
         lyricLineTransition,
-        isActive ? 'py-4 sm:py-6' : 'py-2.5 sm:py-3',
+        isActive || isSelected || isStudied ? 'py-4 sm:py-6' : 'py-2.5 sm:py-3',
         sideBySide ? 'text-left' : 'text-center',
         'hover:bg-white/[0.04] active:bg-white/[0.06]',
         loopHighlightClass(loopHighlight, isActive),
         isActive ? lyricRowPlayheadActive : '',
+        isSelected || (isStudied && !isActive) ? 'outline outline-1 outline-dashed outline-white/50 bg-white/[0.04]' : '',
       ].join(' ')}
     >
+      {isSelected && <p role="status" className="mb-2 text-xs text-white/65">Selected · no timing</p>}
+      {isStudied && !isSelected && <p className="mb-2 text-xs text-white/65">Studying this line</p>}
+      {isActive && (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-3 bottom-3 w-1 rounded-full bg-cinnabar-accent pointer-events-none"
+        />
+      )}
       {sideBySide ? (
         <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 sm:gap-4 items-baseline max-w-3xl mx-auto w-full px-1">
           <PrimaryText
             line={line}
             isActive={isActive}
+            isSelected={isSelected || isStudied}
             furiganaMode={furiganaMode}
             readingMode={readingMode}
             colored={colored}
@@ -494,6 +516,7 @@ function Line({ line, lineIndex, isActive, loopHighlight, onLineClick, lineRef, 
           <PrimaryText
             line={line}
             isActive={isActive}
+            isSelected={isSelected || isStudied}
             furiganaMode={furiganaMode}
             readingMode={readingMode}
             colored={colored}
@@ -562,6 +585,9 @@ function UnplacedTranslationsNote({ entries }: { entries: { text: string }[] }) 
 
 export function LyricDisplay({
   onLineClick,
+  onStepLine,
+  onStudyStart,
+  onStudyResume,
   abLoop,
   position: _position,
   playlistActive = false,
@@ -573,7 +599,7 @@ export function LyricDisplay({
   onFetchRepairCandidates,
   onChooseRepair,
 }: Props) {
-  const { lines, activeLine, clozeMode, clozeDifficulty } = useLyricsStore()
+  const { lines, activeLine, selectedLine, clozeMode, clozeDifficulty, swipeHintDismissed, dismissSwipeHint } = useLyricsStore()
   /* Which row the user has revealed, held as the row itself rather than a bare
    * index. Holding the index is what makes moving to the next line re-blank on
    * its own, with no effect syncing state back from the playhead — but the index
@@ -601,7 +627,15 @@ export function LyricDisplay({
     setRevealedRow(null)
   }
   const tapLookupEnabled = useSettingsStore((s) => s.tapLookupEnabled)
-  const [wordTap, setWordTap] = useState<WordTap | null>(null)
+  const [wordTap, setWordTap] = useState<StudyWordTap | null>(null)
+  const study = wordTap && lines[wordTap.lineIndex]?.original === wordTap.original &&
+    lines[wordTap.lineIndex]?.startTime === wordTap.startTime ? wordTap : null
+  // Once the words change, undoing the edit must not resurrect an old popup.
+  if (wordTap && !study) setWordTap(null)
+  const focusedLine = study?.lineIndex ?? selectedLine ?? activeLine
+  const [studySpace, setStudySpace] = useState<{ study: StudyWordTap; height: number } | null>(null)
+  const reservedStudySpace = study && studySpace?.study === study ? studySpace.height : 0
+  const displayRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const activeRef = useRef<HTMLDivElement>(null)
   const loopActive = abLoop ? isABLoopActive(abLoop) : false
@@ -618,6 +652,10 @@ export function LyricDisplay({
   // screen — never on a timer, which would yank the view mid-sentence.
   const hasCentered = useRef(false)
   const [followPaused, setFollowPaused] = useState(false)
+  const swipe = useLyricSwipe(armingAB || study ? undefined : onStepLine && ((delta) => {
+    setFollowPaused(false)
+    onStepLine(delta)
+  }))
 
   const centerActiveLine = useCallback((smooth: boolean) => {
     const el = activeRef.current
@@ -633,8 +671,9 @@ export function LyricDisplay({
 
   const resumeFollowing = useCallback(() => {
     setFollowPaused(false)
-    centerActiveLine(true)
-  }, [centerActiveLine])
+    if (selectedLine != null) useLyricsStore.setState({ selectedLine: null })
+    else centerActiveLine(true)
+  }, [centerActiveLine, selectedLine])
 
   /** True when the active row is within the scroll viewport. */
   const activeLineOnScreen = useCallback(() => {
@@ -650,7 +689,7 @@ export function LyricDisplay({
     if (!activeRef.current || followPaused) return
     centerActiveLine(hasCentered.current)
     hasCentered.current = true
-  }, [activeLine, followPaused, centerActiveLine])
+  }, [focusedLine, followPaused, reservedStudySpace, centerActiveLine])
 
   // wheel/touchmove are unambiguous user intent; a plain `scroll` listener
   // cannot tell our own scrollIntoView apart from a finger.
@@ -711,11 +750,27 @@ export function LyricDisplay({
   const leadingUnplaced = unplacedByAfterIndex.get(-1)
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col">
+    <div ref={displayRef} className="relative flex-1 min-h-0 flex flex-col">
+    {onStepLine && !armingAB && selectedLine == null && !study && !swipeHintDismissed && (
+      <div className="md:hidden shrink-0 flex items-center pl-4 text-[11px] text-white/60">
+        <p className="flex-1 text-center">Swipe left for next line · right for previous</p>
+        <button type="button" onClick={dismissSwipeHint} aria-label="Hide swipe hint" className="min-h-11 min-w-11 flex items-center justify-center touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar-accent">
+          <span aria-hidden="true" className="text-lg">×</span>
+        </button>
+      </div>
+    )}
+    {armingAB && (
+      <p role="status" className="shrink-0 px-4 py-2 text-center text-xs text-cinnabar-accent bg-cinnabar-accent/10">
+        Tap a lyric line to set {armingAB === 'a' ? 'loop start (A)' : 'loop end (B)'}.
+      </p>
+    )}
     <div
       ref={containerRef}
+      role="region"
+      aria-label="Lyrics"
+      {...swipe}
       onWheel={pauseFollowing}
-      onTouchMove={pauseFollowing}
+      onTouchMove={(e) => { swipe.onTouchMove(e); pauseFollowing() }}
       onScroll={resumeIfBackOnScreen}
       /* Breathing room scaled by VIEWPORT HEIGHT, not width. The old
          sm:/md:/lg: steps keyed off width, so a landscape phone (wide but
@@ -724,7 +779,7 @@ export function LyricDisplay({
          clipped through its own kanji. The clamp keeps the padding decorative
          on short screens and unchanged on tall ones. */
       className="flex-1 min-h-0 overflow-y-auto px-4 py-[clamp(0.25rem,4dvh,1rem)] [@media(min-height:640px)]:py-[clamp(1rem,14dvh,7rem)] [@media(min-height:900px)]:py-[16dvh]"
-      style={{ touchAction: 'pan-y', scrollbarWidth: 'thin' }}
+      style={{ touchAction: 'pan-y pinch-zoom', scrollbarWidth: 'thin' }}
     >
       {leadingUnplaced && <UnplacedTranslationsNote entries={leadingUnplaced} />}
       {lines.map((line, i) => {
@@ -748,22 +803,23 @@ export function LyricDisplay({
               line={line}
               lineIndex={i}
               isActive={isActive}
+              isSelected={i === selectedLine}
+              isStudied={i === study?.lineIndex}
               loopHighlight={loopHighlight}
               groupRole={groupRoleForIndex[i]}
               // Tapping a line seeks there, which IS a request to follow the song
               // again — so it clears a paused follow rather than leaving the user
               // staring at a jump chip they no longer need.
               onLineClick={(l) => { setFollowPaused(false); onLineClick(l) }}
-              lineRef={isActive ? activeRef : undefined}
+              lineRef={i === focusedLine ? activeRef : undefined}
               armingAB={armingAB}
-              // Only the ACTIVE line's words open the dictionary; tapping a word on
-              // any other line falls through to the row's seek (jump to that line)
-              // instead of being swallowed by the lookup. While arming a loop point
-              // the whole row is the target, so lookup stands down — otherwise
-              // tapping the Japanese opened a definition instead of placing the point.
-              // Lookup stands down during a drill — reading the definition of the
-              // word you are being asked to recall defeats the exercise.
-              onWordTap={tapLookupEnabled && isActive && !armingAB && !clozeMode ? setWordTap : undefined}
+              // Lookup belongs to the current, selected, or held study line.
+              // Other rows still navigate; loop arming and drills own their taps.
+              onWordTap={tapLookupEnabled && (isActive || i === selectedLine || i === study?.lineIndex) && !armingAB && !clozeMode ? (tap) => {
+                const canResume = onStudyStart?.() ?? false
+                setFollowPaused(false)
+                setWordTap({ ...tap, lineIndex: i, original: line.original, startTime: line.startTime, canResume: !!study?.canResume || canResume })
+              } : undefined}
               cloze={clozeMode && isActive && hasClozeBlanks(line.tokens, clozeDifficulty)
                 ? { difficulty: clozeDifficulty, revealed: isRevealed(i, line) }
                 : undefined}
@@ -776,17 +832,28 @@ export function LyricDisplay({
           </div>
         )
       })}
-      {wordTap && (
+      {study && (
         <WordLookupPopover
-          token={wordTap.token}
-          anchorRect={wordTap.rect}
-          grammar={wordTap.grammar}
+          token={study.token}
+          anchorRect={study.rect}
+          grammar={study.grammar}
           onClose={() => setWordTap(null)}
+          onResume={study.canResume && onStudyResume ? () => { setWordTap(null); onStudyResume() } : undefined}
+          onPanelRect={(rect) => {
+            const view = displayRef.current?.getBoundingClientRect()
+            const row = activeRef.current?.getBoundingClientRect()
+            const height = rect && view && row ? Math.max(0, Math.min(view.bottom - rect.top + 8, view.height - row.height)) : 0
+            setStudySpace((previous) => previous?.study === study && previous.height === height ? previous : { study, height })
+          }}
         />
       )}
     </div>
 
-    {followPaused && (
+    {/* The phone dictionary is fixed above the dock. Reserve its measured
+        overlap so centering keeps the held lyric above, rather than behind it. */}
+    {reservedStudySpace > 0 && <div aria-hidden="true" className="shrink-0" style={{ height: reservedStudySpace }} />}
+
+    {(followPaused || selectedLine != null) && (
       <button
         type="button"
         onClick={resumeFollowing}
@@ -795,7 +862,7 @@ export function LyricDisplay({
         // translate utility and left the chip hanging off to the right.
         className="absolute inset-x-0 mx-auto w-fit bottom-3 z-20 min-h-11 px-4 rounded-full border border-cinnabar-accent/50 bg-cinnabar-950/90 backdrop-blur-sm text-cinnabar-accent text-xs font-medium shadow-lg shadow-black/30 touch-manipulation transition-colors duration-150 ease-out animate-[progress-enter_180ms_ease-out_both]"
       >
-        ↓ Jump to current line
+        {selectedLine != null && activeLine < 0 ? '↓ Return to playback' : '↓ Jump to current line'}
       </button>
     )}
     </div>

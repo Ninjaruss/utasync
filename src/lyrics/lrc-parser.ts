@@ -12,18 +12,21 @@ const TIMESTAMP_RE = /^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/
 const METADATA_RE = /^\[(?:ti|ar|al|by|re|ve):/i
 const OFFSET_RE = /^\[offset:\s*([+-]?\d+)\]/i
 
-function parseTimestamp(line: string): { time: number; text: string } | null {
-  const match = line.match(TIMESTAMP_RE)
-  if (!match) return null
-  const minutes = parseInt(match[1])
-  const seconds = parseInt(match[2])
-  // The fraction is optional; its digit count sets the scale (1 = tenths,
-  // 2 = hundredths, 3 = milliseconds).
-  const frac = match[3]
-  const fraction = frac ? parseInt(frac) / 10 ** frac.length : 0
-  const time = minutes * 60 + seconds + fraction
-  const text = line.slice(match[0].length).trim()
-  return { time, text }
+function parseTimestampRow(line: string): { times: number[]; text: string } | null {
+  const times: number[] = []
+  let text = line
+  // Each leading tag represents an occurrence of the same words, often a
+  // repeated chorus. Stop at the words so timestamps within the lyric stay text.
+  for (let match = text.match(TIMESTAMP_RE); match; match = text.match(TIMESTAMP_RE)) {
+    const minutes = parseInt(match[1])
+    const seconds = parseInt(match[2])
+    // Fraction digit count sets the scale (1 = tenths, 3 = milliseconds).
+    const frac = match[3]
+    const fraction = frac ? parseInt(frac) / 10 ** frac.length : 0
+    times.push(minutes * 60 + seconds + fraction)
+    text = text.slice(match[0].length).trimStart()
+  }
+  return times.length > 0 ? { times, text: text.trim() } : null
 }
 
 export function parseLRC(lrc: string): TimedLine[] {
@@ -39,10 +42,17 @@ export function parseLRC(lrc: string): TimedLine[] {
       continue
     }
     if (METADATA_RE.test(trimmed)) continue
-    const parsed = parseTimestamp(trimmed)
-    if (parsed) lines.push({ startTime: Math.max(0, parsed.time + offsetSec), text: parsed.text })
+    const parsed = parseTimestampRow(trimmed)
+    if (parsed) {
+      for (const startTime of parsed.times) lines.push({ startTime, text: parsed.text })
+    }
   }
 
+  // LRC offsets are global even when metadata follows the lyrics. Positive
+  // means earlier, matching Android and FFmpeg's lrcdec.c (pts = ts - offset).
+  // This intentionally corrects the PWA's former sign on NEW imports only;
+  // previously stored timings have already been resolved and are untouched.
+  for (const line of lines) line.startTime = Math.max(0, line.startTime - offsetSec)
   lines.sort((a, b) => a.startTime - b.startTime)
 
   return lines.map((line, i): TimedLine => ({
@@ -54,18 +64,16 @@ export function parseLRC(lrc: string): TimedLine[] {
 }
 
 /**
- * True when the text looks like a timed LRC: at least two lines begin with a
- * valid [mm:ss.xx] time tag. Reuses TIMESTAMP_RE so detection and parseLRC can
- * never disagree. The >=2 threshold avoids false-triggering on a single stray
- * bracketed timecode inside otherwise plain lyrics.
+ * True when the text looks like a timed LRC: at least two leading time tags,
+ * including multiple tags on one row. Shares the row parser with parseLRC so
+ * repeat notation cannot be detected differently from how it is imported.
+ * The >=2 threshold still rejects a single stray bracketed timecode.
  */
 export function hasLrcTimestamps(text: string): boolean {
   let count = 0
   for (const raw of text.split('\n')) {
-    if (TIMESTAMP_RE.test(raw.trim())) {
-      count += 1
-      if (count >= 2) return true
-    }
+    count += parseTimestampRow(raw.trim())?.times.length ?? 0
+    if (count >= 2) return true
   }
   return false
 }
