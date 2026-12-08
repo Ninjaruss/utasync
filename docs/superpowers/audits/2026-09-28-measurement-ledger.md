@@ -2727,3 +2727,38 @@ multiple touches, cancellation and text selection do not step. An immediate synt
 pointer click is suppressed; a fresh tap and keyboard activation remain available.
 These measurements cover the guarded behaviors, not exact cutoff calibration or device
 usability. A physical-phone trial remains necessary before claiming those properties.
+
+## L79 — Android lyric controls and LRC offset port (CONTRACT CHECKS)
+
+2026-12-08. Owner requested the approved web changes in the APK. The prewritten gate
+and core trial are `experiments/ux/2026-12-08-android-player-controls.md` and
+`android_control_contract.py`. Preserve ADR-0008's native manual/passage behavior.
+
+| Contract | Before | After / measurement |
+| --- | --- | --- |
+| Current timed lyric | Text color/size only | Immediate accent, border and background; exactly one accessible current state |
+| Horizontal lyric navigation | No native swipe | Real finger swipes move adjacent nonblank words; about 181 dp in 206/213 ms accepted in the diagnostic run |
+| Manual passage navigation | Nearby-row tap | Tap, swipe and accessible actions preserve position/play intent and the exact practice range; no lyric pins created |
+| Transport clarity | Play plus an unlabeled speed value | Named Speed and five-second forward/rewind; paused test reached 5000 ms and returned to 0 |
+| Word study | Pauses; Done restores practice paused | Explicit Resume restores playback and the exact original range, including after a one-shot replay; Done/Back stay paused |
+| LRC offset after lyric rows | Only later rows see it | A final +1000 ms offset maps 12/20/90 s tags to 11/19/89 s; negative, zero clamp and spaced repeats checked |
+
+Gesture choices: minimum 56 dp, horizontal/vertical ratio 1.5, maximum 700 ms and
+24 dp screen-edge exclusion, carried from L78 as initial native interaction choices.
+Android's own touch slop arbitrates scrolling; native event consumption replaces
+browser click-suppression timers. These are not calibrated physical-phone thresholds.
+The pure tests reject 20 dp travel, 100/80 dp diagonals, vertical movement and 1000 ms
+holds. Native instrumentation verified both directions and vertical non-navigation.
+Multi-touch/cancel guards follow the native event lifecycle; physical OS gestures and
+TalkBack interaction remain unverified. No acoustic timing estimator changed.
+
+Validation: 425 JVM tests across the six CI tasks, signed APK/AAB and release-vital
+lint passed. Nine Compose -> service/Room flows passed across focused API 35 runs,
+including prior passage, screen-off repeat and large-type regressions. New input
+harness failures were corrected using finger tool metadata, async injection and
+actual UI-state waits; no product threshold or correctness assertion was weakened.
+Screenshots of the current/manual cues, dark mode and 2x-type help were inspected.
+The signed v0.2.0 -> v0.3.0 upgrade preserved hashes of all song, line, anchor and
+saved-passage rows, with no launch crash. APK certificate matches the published
+v0.2.0 key. The schema stays v2. Publication is verified separately; no sung-onset,
+physical-device or Android 16 certification is claimed.

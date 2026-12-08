@@ -9,7 +9,7 @@ it is waiting on.
 | | |
 | --- | --- |
 | `applicationId` | `net.ninjaruss.utasync` |
-| `versionCode` / `versionName` | `2` / `0.2.0` |
+| `versionCode` / `versionName` | `3` / `0.3.0` |
 | `minSdk` / `targetSdk` | 26 / 36 |
 | Toolchain | AGP 8.13.2, Kotlin 2.2.21, KSP 2.2.21-2.0.5, Gradle 8.14.8, Room 2.7.2 |
 | Release APK | 36 MB (the 36 MB Japanese dictionary seed dominates it) |
@@ -147,7 +147,7 @@ that reports `0.1.0`.
   needs keep rules proven on a device first. An app that crashes only in the release variant is the
   worst kind of bug to ship, and the 36 MB APK is dictionary data that R8 would not shrink anyway.
   Turning it on is its own change, with its own device run.
-- **`versionName` is `0.2.0`.** This remains a 0.x prerelease; publishing it does not declare v1 ready.
+- **`versionName` is `0.3.0`.** This remains a 0.x prerelease; publishing it does not declare v1 ready.
 - **ADR-0007 is still `proposed`.** It is the decision that defines what v1 *is*: no automatic
   alignment, so a song with no synced lyrics needs tap-along. Worth accepting or refusing before
   writing a store description that implies either.

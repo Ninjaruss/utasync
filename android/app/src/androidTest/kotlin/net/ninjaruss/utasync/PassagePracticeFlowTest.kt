@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -26,6 +28,7 @@ import net.ninjaruss.utasync.data.*
 import androidx.media3.common.Player
 import net.ninjaruss.utasync.playback.PlaybackService
 import net.ninjaruss.utasync.playback.PracticeSession
+import net.ninjaruss.utasync.ui.LINE_WORDS_NOTE
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -116,7 +119,7 @@ class PassagePracticeFlowTest {
         shell("cp ${file.absolutePath} /sdcard/Download/utasync-$name.png")
     }
 
-    private fun launch(timedPassage: Boolean = false) = runBlocking {
+    private fun launch(timedPassage: Boolean = false, allTimed: Boolean = false, showHint: Boolean = false) = runBlocking {
         app.registerActivityLifecycleCallbacks(lifecycle)
         fixture = File(context.cacheDir, "passage-ui-original.wav")
         val size = 8000 * 2 * 8
@@ -126,12 +129,12 @@ class PassagePracticeFlowTest {
         h.put("data".toByteArray()).putInt(size)
         fixture!!.outputStream().use { it.write(h.array()); it.write(ByteArray(size)) }
         context.getSharedPreferences("utasync", 0).edit().putBoolean("focus_lyrics", true)
-            .putBoolean("manual_follow_hint_seen", true).commit()
+            .putBoolean("manual_follow_hint_seen", !showHint).putBoolean("lyric_swipe_hint_dismissed", !showHint).commit()
         val dao = app.database.songDao()
         songId = dao.insertSong(SongEntity(title = "Original practice demo", audioUri = fixture!!.toURI().toString(), durationMs = 8000,
             prepareState = PrepareState.OFF, createdAtMs = System.currentTimeMillis()))
         val lines = words.mapIndexed { i, word -> LineEntity(songId, i, word,
-            if (timedPassage && i in 1..3) i * 1000L else null, null) }
+            if (allTimed || timedPassage && i in 1..3) i * 1000L else null, null) }
         dao.replaceLines(songId, lines)
         if (timedPassage) {
             dao.upsertUser(AnchorEntity(songId, 2, 2200, "user"))
@@ -156,6 +159,167 @@ class PassagePracticeFlowTest {
         fixture?.delete()
         app.unregisterActivityLifecycleCallbacks(lifecycle)
         Unit
+    }
+
+    private fun lyricBounds(): android.graphics.Rect {
+        val region = nodes().first { it.contentDescription?.toString() == "Lyrics" }
+        return android.graphics.Rect().also(region::getBoundsInScreen)
+    }
+
+    private fun swipe(left: Boolean = true, vertical: Boolean = false, bounds: android.graphics.Rect = lyricBounds()) {
+        val fromX = bounds.left + bounds.width() * if (left) .72f else .28f
+        val toX = bounds.left + bounds.width() * if (left) .28f else .72f
+        val fromY = bounds.top + bounds.height() * .55f
+        val down = SystemClock.uptimeMillis()
+        fun event(action: Int, x: Float, y: Float) {
+            val properties = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
+            val coordinates = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, properties, coordinates,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            assertTrue(instrumentation.uiAutomation.injectInputEvent(e, false)); e.recycle()
+        }
+        event(MotionEvent.ACTION_DOWN, fromX, fromY)
+        for (i in 1..8) {
+            Thread.sleep(20)
+            event(MotionEvent.ACTION_MOVE, if (vertical) fromX else fromX + (toX - fromX) * i / 8,
+                if (vertical) fromY - bounds.height() * .3f * i / 8 else fromY)
+        }
+        event(MotionEvent.ACTION_UP, if (vertical) fromX else toX,
+            if (vertical) fromY - bounds.height() * .3f else fromY)
+        assertTrue("the injected swipe must remain a short gesture", SystemClock.uptimeMillis() - down <= 700)
+    }
+
+    private fun selectedForReading(): String? {
+        val all = nodes()
+        val row = all.firstOrNull { it.stateDescription?.toString() == "Selected for reading; audio position unchanged" } ?: return null
+        val bounds = android.graphics.Rect().also(row::getBoundsInScreen)
+        // Compose exposes nested word buttons as independent virtual nodes. Inspect the
+        // words inside the selected row's actual bounds, not assumed accessibility parents.
+        return all.filter { node ->
+            val b = android.graphics.Rect().also(node::getBoundsInScreen)
+            bounds.contains(b.centerX(), b.centerY())
+        }.mapNotNull { it.text?.toString() }.joinToString("")
+    }
+
+    @Test fun timedSwipesAndFiveSecondControlsPreservePlayPauseAndNeverOpenWordStudy() = runBlocking {
+        launch(allTimed = true)
+        waitFor("one clear current lyric") { nodes().count { it.stateDescription?.toString() == "Current lyric" } == 1 }
+        swipe()
+        waitFor("next line at one second, paused") { var yes = false; main { yes = controller!!.currentPosition == 1000L && !controller!!.playWhenReady }; yes }
+        assertFalse(has("Words in this line"))
+        swipe(left = false)
+        waitFor("previous line at zero") { var yes = false; main { yes = controller!!.currentPosition == 0L }; yes }
+        swipe(vertical = true)
+        main { assertEquals("vertical movement must not step", 0L, controller!!.currentPosition) }
+        clickDescription("Forward 5 seconds")
+        waitFor("five-second seek") { var yes = false; main { yes = controller!!.currentPosition == 5000L }; yes }
+        clickDescription("Rewind 5 seconds")
+        waitFor("five-second rewind") { var yes = false; main { yes = controller!!.currentPosition == 0L }; yes }
+        val playingBounds = lyricBounds()
+        main { controller!!.seekTo(2000); controller!!.play() }
+        waitFor("playing third line") { var yes = false; main { yes = controller!!.isPlaying && controller!!.currentPosition in 2000..2500 }; yes }
+        swipe(bounds = playingBounds)
+        waitFor("playing fourth line after swipe") { var yes = false; main { yes = controller!!.isPlaying && controller!!.currentPosition in 3000..3900 }; yes }
+        main { controller!!.pause() }
+        assertFalse(has("Words in this line"))
+        assertTrue(app.database.songDao().anchors(songId).isEmpty())
+        screenshot("controls-timed-current-line")
+    }
+
+    @Test fun manualPassageSwipesAndAccessibleNavigationPreservePositionAndRepeat() = runBlocking {
+        launch()
+        val lines = app.database.songDao().observeLines(songId).first()
+        app.database.practiceDao().savePassage(PracticePassage(songId, 1, 3, 1000, 6000,
+            lyricsFingerprint(lines), fixture!!.toURI().toString()))
+        click("Resume passage")
+        waitFor("manual passage") { has("Passage · lines 2–4 ▾") }
+        click("Lyrics"); click("Focus"); click("Done")
+        waitFor("manual selection cue") { selectedForReading() != null }
+        var before = 0L
+        var original: net.ninjaruss.utasync.playback.PracticeRange? = null
+        main { before = controller!!.currentPosition; original = PracticeSession.range(controller) }
+        swipe()
+        waitFor("swipe selected the third passage line") { selectedForReading()?.contains("君") == true }
+        main { assertEquals(before, controller!!.currentPosition); assertEquals(original, PracticeSession.range(controller)); assertFalse(controller!!.playWhenReady) }
+        assertFalse(nodes().any { it.stateDescription?.toString() == "Current lyric" })
+        val owner = nodes().first { n -> n.actionList.any { it.label?.toString() == "Previous lyric" } }
+        assertTrue(owner.performAction(owner.actionList.first { it.label?.toString() == "Previous lyric" }.id))
+        waitFor("accessible action selected the previous line") { selectedForReading()?.contains("雨") == true }
+        main { assertEquals(before, controller!!.currentPosition); assertEquals(original, PracticeSession.range(controller)) }
+        val playingBounds = lyricBounds()
+        clickDescription("Play")
+        waitFor("manual passage playing") { var yes = false; main { yes = controller!!.isPlaying }; yes }
+        swipe(bounds = playingBounds)
+        waitFor("playing swipe selected words") { selectedForReading()?.contains("君") == true }
+        main { assertTrue(controller!!.playWhenReady); assertEquals(original, PracticeSession.range(controller)) }
+        main { controller!!.pause() }
+        assertTrue(app.database.songDao().observeLines(songId).first().all { it.startMs == null })
+        assertTrue(app.database.songDao().anchors(songId).isEmpty())
+        screenshot("controls-manual-selection")
+    }
+
+    @Test fun wordStudyResumesOnlyExplicitlyAndRestoresThePassageAfterReplay() = runBlocking {
+        launch(timedPassage = true)
+        click("Resume passage")
+        waitFor("passage") { has("Passage · lines 2–4 ▾") }
+        var original: net.ninjaruss.utasync.playback.PracticeRange? = null
+        main { original = PracticeSession.range(controller); controller!!.seekTo(1200); controller!!.play() }
+        waitFor("playing") { var yes = false; main { yes = controller!!.isPlaying }; yes }
+        click("Lyrics"); click("Words in this line")
+        waitFor("explicit resume offered") { has("Resume song") }
+        main { assertFalse(controller!!.playWhenReady); assertEquals(original, PracticeSession.range(controller)) }
+        click("Resume song")
+        waitFor("explicitly resumed") { var yes = false; main { yes = controller!!.isPlaying && PracticeSession.range(controller) == original }; yes }
+        click("Lyrics"); click("Words in this line"); click("Done")
+        waitFor("Done closed study") { !has("Words in this line") }
+        main { assertFalse("Done never auto-resumes", controller!!.playWhenReady) }
+        click("Lyrics"); click("Words in this line")
+        waitFor("paused study") { has(LINE_WORDS_NOTE) }
+        assertFalse("already-paused study has no resume permission", has("Resume song"))
+        back()
+        waitFor("Back closed study") { !has("Words in this line") }
+        main { controller!!.seekTo(1200); controller!!.play() }
+        waitFor("playing before replay") { var yes = false; main { yes = controller!!.isPlaying }; yes }
+        click("Lyrics"); click("Words in this line")
+        waitFor("replay and resume available") { has("Replay line") && has("Resume song") }
+        click("Replay line")
+        waitFor("one-shot study replay started") { var yes = false; main { yes = PracticeSession.range(controller)?.kind == "study" && controller!!.isPlaying }; yes }
+        waitFor("one-shot study replay ended") { var yes = false; main { yes = PracticeSession.range(controller)?.kind == "study" && !controller!!.playWhenReady }; yes }
+        click("Resume song")
+        waitFor("original practice restored and playing") { var yes = false; main { yes = controller!!.isPlaying && PracticeSession.range(controller) == original }; yes }
+        main { controller!!.pause() }
+        val old = app.database.songDao().observeLines(songId).first()
+        click("Lyrics"); click("Words in this line")
+        app.database.songDao().replaceLines(songId, old.map { it.copy(text = "変更した練習文") })
+        waitFor("changed words close stale study") { !has("Words in this line") }
+        main { assertFalse(controller!!.playWhenReady) }
+    }
+
+    @Test fun swipeHintDismissalPersistsAndSheetExitsRemainVisibleAtLargeType() = runBlocking {
+        launch(showHint = true)
+        click("Got it")
+        assertFalse(has("Tap a nearby line to move through the words. This does not seek the audio."))
+        assertTrue(context.getSharedPreferences("utasync", 0).getBoolean("lyric_swipe_hint_dismissed", false))
+        val oldActivity = activity.get()
+        main { oldActivity.recreate() }
+        waitFor("recreated player") { activity.get() != oldActivity && has("Lyrics") }
+        assertFalse(has("Swipe left for next line · right for previous"))
+        val oldScale = shell("settings get system font_scale").trim()
+        try {
+            shell("settings put system font_scale 2.0")
+            waitFor("large text") { context.resources.configuration.fontScale >= 2f && has("Lyrics") }
+            click("Lyrics"); click("Lyric navigation help")
+            val done = nodes().first { it.text?.toString() == "Done" }
+            val bounds = android.graphics.Rect().also(done::getBoundsInScreen)
+            assertTrue("Done stays above the scrolling sheet content", bounds.top >= 0 && bounds.bottom <= context.resources.displayMetrics.heightPixels)
+            screenshot("controls-help-large-type")
+            click("Done"); click("Repeat")
+            waitFor("saved-passage empty guidance") { has("Choose a passage to save its words and audio for practice.") }
+            assertTrue(has("Done"))
+            click("Done")
+        } finally {
+            shell(if (oldScale == "null") "settings delete system font_scale" else "settings put system font_scale $oldScale")
+        }
     }
 
     @Test fun untimedSongCanBecomeAStoredPracticePassageWithoutAnyLineTiming() = runBlocking {
