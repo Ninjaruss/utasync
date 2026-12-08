@@ -34,6 +34,26 @@ class LrcTest {
         assertEquals(1.5, rows[0].timeSec, 1e-9)
         assertEquals("hello there", rows[0].text)
     }
+
+    @Test fun offsetAfterLyricsAppliesToEveryRepeatedOccurrence() {
+        val rows = parseLrc("[00:12.00][01:30.00]Synthetic chorus\n[00:20.00]Synthetic verse\n[offset:1000]")
+        assertEquals(listOf(11.0, 19.0, 89.0), rows.map { it.timeSec })
+        assertEquals(listOf("Synthetic chorus", "Synthetic verse", "Synthetic chorus"), rows.map { it.text })
+    }
+
+    @Test fun negativeOffsetMovesAllRowsLaterEvenWhenMetadataIsLast() {
+        assertEquals(listOf(3.5, 5.5), parseLrc("[00:02.00]First\n[00:04.00]Last\n[offset:-1500]").map { it.timeSec })
+    }
+
+    @Test fun positiveOffsetClampsAtZero() {
+        assertEquals(0.0, parseLrc("[00:00.20]First\n[offset:1000]").single().timeSec, 1e-9)
+    }
+
+    @Test fun spacesBetweenLeadingRepeatedTagsDoNotLeakIntoWords() {
+        val rows = parseLrc("[00:04.00] [00:08.00]Synthetic refrain")
+        assertEquals(listOf(4.0, 8.0), rows.map { it.timeSec })
+        assertTrue(rows.all { it.text == "Synthetic refrain" })
+    }
 }
 
 class SheetMatchTest {
