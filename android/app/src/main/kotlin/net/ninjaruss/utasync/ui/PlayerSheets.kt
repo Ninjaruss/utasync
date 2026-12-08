@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -18,7 +19,7 @@ import net.ninjaruss.utasync.playback.PracticeRange
 internal fun LyricsControlsSheet(
     focus: Boolean, reading: ReadingMode, canPractice: Boolean, canInspect: Boolean,
     onFocus: (Boolean) -> Unit, onReading: (ReadingMode) -> Unit,
-    onPractice: () -> Unit, onWords: () -> Unit, onSource: () -> Unit,
+    onWords: () -> Unit, onSource: () -> Unit,
     onTap: () -> Unit, onFix: () -> Unit, onExport: () -> Unit, onSettings: () -> Unit, onClose: () -> Unit,
 ) {
     var readingsOpen by remember { mutableStateOf(false) }
@@ -47,7 +48,6 @@ internal fun LyricsControlsSheet(
                 }
                 if (reading == ReadingMode.SUNG) Text(SUNG_READING_CAVEAT, style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                TextButton(onClick = onPractice, enabled = canPractice) { Text("Practice a passage") }
                 TextButton(onClick = onWords, enabled = canInspect) { Text(LINE_WORDS_HEADING) }
                 TextButton(onClick = { helpOpen = !helpOpen }) { Text("Lyric navigation help") }
                 if (helpOpen) Text("Swipe left for the next line or right for the previous. You can also tap a nearby line. " +
@@ -74,19 +74,24 @@ internal fun RepeatControlsSheet(
     range: PracticeRange?, manual: Boolean, canRepeatLine: Boolean, hasSaved: Boolean, canRepeatSong: Boolean,
     onRange: (PracticeRange) -> Unit, onRepeatLine: () -> Unit, onRepeatSong: () -> Unit, onChoose: () -> Unit,
     onResume: () -> Unit, onFirstLine: () -> Unit, onTime: () -> Unit,
-    onStop: () -> Unit, onForget: () -> Unit, onClose: () -> Unit,
+    onStop: () -> Unit, onForget: () -> Unit, onClose: () -> Unit, canResumeSaved: Boolean = true,
 ) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (range?.kind == "passage") "Repeat passage" else "Repeat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Text("Practice", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onClose) { Text("Done") }
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (range != null) {
+                    Text(when (range.kind) {
+                        "passage" -> "Passage · lines ${range.firstLine + 1}–${range.lastLine + 1}"
+                        "line" -> "Line ${range.firstLine + 1}"
+                        else -> "Whole song"
+                    }, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Repeat")
-                        Switch(checked = range.repeat, onCheckedChange = { onRange(range.copy(repeat = it)) })
+                        Text(if (range.repeat) "Repeat on" else "Repeat off")
+                        Switch(modifier = Modifier.semantics { contentDescription = "Repeat practice" }, checked = range.repeat, onCheckedChange = { onRange(range.copy(repeat = it)) })
                     }
                     Text("Pause between repeats", style = MaterialTheme.typography.labelMedium)
                     FlowRow {
@@ -103,7 +108,7 @@ internal fun RepeatControlsSheet(
                     }
                     TextButton(onClick = onStop) { Text(if (range.kind == "passage") "Show whole song" else "Stop repeating") }
                 } else {
-                    if (hasSaved) TextButton(onClick = onResume) { Text("Resume passage") }
+                    if (hasSaved) TextButton(onClick = onResume) { Text(if (canResumeSaved) "Resume passage" else "Update saved passage") }
                 }
                 if (range?.kind != "line") TextButton(onClick = onRepeatLine, enabled = canRepeatLine) { Text("Repeat this line") }
                 if (range?.kind != "song") TextButton(onClick = onRepeatSong, enabled = canRepeatSong) { Text("Repeat whole song") }
