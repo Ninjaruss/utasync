@@ -25,12 +25,13 @@ fun parseLrc(source: String): List<LrcLine> {
             val minutes = m.groupValues[1].toDouble()
             val seconds = m.groupValues[2].replace(':', '.').toDouble()
             times += minutes * 60 + seconds
-            rest = rest.substring(m.range.last + 1)
+            rest = rest.substring(m.range.last + 1).trimStart()
         }
         if (times.isEmpty()) continue
         val text = rest.replace(Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>"""), "").trim()
         if (text.isEmpty()) continue
-        for (t in times) rows += LrcLine((t - offsetSec).coerceAtLeast(0.0), text)
+        for (t in times) rows += LrcLine(t, text)
     }
-    return rows.sortedBy { it.timeSec }
+    // Offset is file-wide metadata, including when it appears after the lyric rows.
+    return rows.map { it.copy(timeSec = (it.timeSec - offsetSec).coerceAtLeast(0.0)) }.sortedBy { it.timeSec }
 }

@@ -7,12 +7,27 @@ experiment (`../experiments/phase0/`, ADR-0003).
 
 ## Focus and passage practice
 
+Swipe left over the lyrics for the next line, or right for the previous. Timed
+navigation seeks without changing play/pause; manual lyrics change only the selected
+words and keep the audio and passage repeat in place. The timed current line has an
+immediate accent and background; a manual selection says **Selected for reading**.
+Screen-reader actions offer **Previous lyric / Next lyric**, and tapping nearby lines
+remains available. The swipe hint can be dismissed; **Lyrics → Lyric navigation help**
+keeps the instructions available.
+
+The footer has **Rewind 5 seconds / Forward 5 seconds**, a centered play button, and
+named Repeat and Speed controls. Seek buttons stay within an active passage's audio
+boundaries. Lyrics, Repeat and word-study sheets keep **Done** above their scrolling
+content. An empty saved-passage state explains how to choose and save a passage.
+
 The player keeps three nearby lines in Focus. Open **Lyrics** to switch to **All lyrics**,
 change furigana, inspect the displayed line's words, or open the timing tools. Tapping a word
 pauses playback for lookup. The study sheet holds the full line, highlights the chosen word,
 and lets you select another word without opening a new popup. **Replay line** uses known adjacent
 line boundaries; an untimed selected passage offers **Replay passage** instead. Replays play once;
-closing restores the prior practice selection paused.
+closing restores the prior practice selection paused. When lookup interrupted playing
+audio, **Resume song** explicitly returns to playback with that practice selection,
+including after a replay. Lookup opened while already paused offers no resume action.
 
 **Lyrics → Practice a passage** selects a continuous group of lines. Continue to choose its
 audio boundaries: listen/scrub and use **Set start here / Set end here**, or edit the timestamps
