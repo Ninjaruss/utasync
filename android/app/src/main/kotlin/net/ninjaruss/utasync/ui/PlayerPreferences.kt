@@ -30,4 +30,8 @@ class PlayerPreferences(context: Context) {
     var manualHintSeen: Boolean
         get() = prefs.getBoolean("manual_follow_hint_seen", false)
         set(value) { prefs.edit().putBoolean("manual_follow_hint_seen", value).apply() }
+
+    var swipeHintDismissed: Boolean
+        get() = prefs.getBoolean("lyric_swipe_hint_dismissed", false)
+        set(value) { prefs.edit().putBoolean("lyric_swipe_hint_dismissed", value).apply() }
 }

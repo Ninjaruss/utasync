@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +55,7 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     var passageFocus by rememberSaveable(songId) { mutableStateOf(prefs.passageFocus(songId)) }
     var lyricsHidden by rememberSaveable(songId) { mutableStateOf(false) }
     var manualHintSeen by remember { mutableStateOf(prefs.manualHintSeen) }
+    var swipeHintDismissed by remember { mutableStateOf(prefs.swipeHintDismissed) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var controller by remember { mutableStateOf<MediaController?>(null) }
@@ -65,7 +68,8 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     var playbackError by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var repeatOpen by remember { mutableStateOf(false) }
-    var manualCursor by rememberSaveable { mutableIntStateOf(0) }
+    var manualCursor by rememberSaveable(songId) { mutableIntStateOf(0) }
+    var manualSheet by rememberSaveable(songId) { mutableStateOf<String?>(null) }
     var speed by remember { mutableStateOf(1f) }
     var speedMenuOpen by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
@@ -147,6 +151,13 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
         positions.lastOrNull() ?: 0 else positions.firstOrNull() ?: 0
     val cursor = if (timed) active.takeIf { it >= 0 } ?: idleCursor
         else manualCursor.coerceIn(positions.firstOrNull() ?: 0, positions.lastOrNull() ?: 0)
+    LaunchedEffect(lines) {
+        if (lines.isNotEmpty()) {
+            val fingerprint = lyricsFingerprint(lines)
+            if (manualSheet != null && manualSheet != fingerprint) manualCursor = positions.firstOrNull() ?: 0
+            manualSheet = fingerprint
+        }
+    }
     // Replacing text must never silently attach a saved selection to different words.
     LaunchedEffect(validSaved, savedPassage, lines, song, range?.kind) {
         if (song != null && lines.isNotEmpty() && savedPassage != null && validSaved == null && range?.kind == "passage") {
@@ -286,19 +297,21 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     var readingMode by remember { mutableStateOf(readingSetting.mode) }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) readingMode = readingSetting.mode }
     val wordsCache = remember(app, readingMode) { LineWordsCache({ app.analyzer() }, readingMode) }
-    var studyWordIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-    var sheetText by rememberSaveable { mutableStateOf<String?>(null) }
-    var studyRestoreBundle by rememberSaveable { mutableStateOf<Bundle?>(null) }
+    var studyWordIndex by rememberSaveable(songId) { mutableStateOf<Int?>(null) }
+    var sheetText by rememberSaveable(songId) { mutableStateOf<String?>(null) }
+    var studyRestoreBundle by rememberSaveable(songId) { mutableStateOf<Bundle?>(null) }
     val studyRestore = studyRestoreBundle?.let(PracticeRange::fromBundle)
-    var studyPreview by rememberSaveable { mutableStateOf(false) }
-    var studyGeneration by rememberSaveable { mutableStateOf<String?>(null) }
-    var sheetLineIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var studyPreview by rememberSaveable(songId) { mutableStateOf(false) }
+    var studyGeneration by rememberSaveable(songId) { mutableStateOf<String?>(null) }
+    var studyCanResume by rememberSaveable(songId) { mutableStateOf(false) }
+    var sheetLineIndex by rememberSaveable(songId) { mutableStateOf<Int?>(null) }
     val currentLine = lines.getOrNull(cursor)
     val currentWords = rememberLineWords(wordsCache, currentLine?.lineIndex ?: -1, currentLine?.text ?: "")
     val sheetLine = sheetLineFor(sheetLineIndex, lines)?.takeIf { it.text == sheetText }
     val sheetWords = rememberLineWords(wordsCache, sheetLine?.lineIndex ?: -1, sheetLine?.text ?: "")
     fun openStudy(index: Int, word: Int?) {
         val line = lines.getOrNull(index) ?: return
+        studyCanResume = controller?.playWhenReady == true || waiting
         menuOpen = false; controller?.pause()
         sheetLineIndex = line.lineIndex; sheetText = line.text; studyWordIndex = word
         studyRestoreBundle = PracticeSession.range(controller)?.toBundle(); studyPreview = false
@@ -308,7 +321,30 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
         controller?.pause()
         if (studyPreview && studyGeneration == controller?.sessionExtras?.getString(PracticeSession.GENERATION))
             PracticeSession.set(controller, studyRestore)
-        sheetLineIndex = null; sheetText = null; studyPreview = false
+        sheetLineIndex = null; sheetText = null; studyPreview = false; studyCanResume = false
+    }
+    fun resumeStudy() {
+        val c = controller ?: return
+        val captured = sheetLineIndex ?: return
+        val text = sheetText
+        val generation = studyGeneration
+        if (!studyCanResume || c.currentMediaItem?.mediaId != songId.toString() ||
+            generation != c.sessionExtras.getString(PracticeSession.GENERATION)) return
+        val restore = studyRestore
+        val preview = studyPreview
+        scope.launch {
+            c.pause()
+            if (preview && !PracticeSession.configure(c, restore)) {
+                snackbar.showSnackbar("Could not restore practice. Close word study and try playback again.")
+                return@launch
+            }
+            // Back, a replaced sheet, or another song can cancel an outstanding restore.
+            if (!studyCanResume || sheetLineIndex != captured || sheetText != text ||
+                c.currentMediaItem?.mediaId != songId.toString() ||
+                generation != c.sessionExtras.getString(PracticeSession.GENERATION)) return@launch
+            sheetLineIndex = null; sheetText = null; studyPreview = false; studyCanResume = false
+            c.play()
+        }
     }
     LaunchedEffect(sheetLineIndex, sheetLine) { if (sheetLineIndex != null && sheetLine == null) closeStudy() }
     fun inspectWords() { openStudy(cursor, null) }
@@ -317,6 +353,18 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
         else repeatOpen = true
     }
     fun timePassage() { menuOpen = false; repeatOpen = false; scopedTapping = passage != null; tapping = true }
+    fun navigateLine(index: Int) {
+        if (fixing) fixLine(index)
+        else if (!timed) { manualCursor = index; manualHintSeen = true; prefs.manualHintSeen = true }
+        else starts.getOrNull(index)?.let { seek(it) }
+    }
+    fun stepLine(delta: Int): Boolean {
+        if (correcting || lyricsHidden || sheetLineIndex != null) return false
+        val next = adjacentLyricPosition(positions.filter { lines[it].text.isNotBlank() },
+            if (timed) active.takeIf { it >= 0 } else cursor, starts, positionMs, delta) ?: return false
+        navigateLine(next)
+        return true
+    }
 
     if (editing && song != null && lines.isNotEmpty()) {
         PassageEditor(song!!, lines, starts, savedPassage, controller, positionMs, totalMs, playing, cursor, saving,
@@ -400,20 +448,25 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                         Text(formatPlaybackTime(shown), style = MaterialTheme.typography.labelMedium)
                         Text(if (until > 0) formatPlaybackTime(until) else UNKNOWN_PLAYBACK_TIME, style = MaterialTheme.typography.labelMedium)
                     }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        SeekFiveButton(false, length > 0 && controller != null) { seek((positionMs - 5000).coerceAtLeast(from)) }
+                        FilledIconButton(onClick = { controller?.run { if (playing || waiting) pause() else play() } },
+                            enabled = controller != null, modifier = Modifier.size(56.dp)) {
+                            Icon(if (playing || waiting) PauseIcon else Icons.Filled.PlayArrow, if (playing || waiting) "Pause" else if (ended) "Replay song" else "Play", Modifier.size(32.dp))
+                        }
+                        SeekFiveButton(true, length > 0 && controller != null) { seek((positionMs + 5000).coerceAtMost(until)) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             TextButton(onClick = { toggleRepeat() }, enabled = totalMs > 0 && !correcting) {
                                 Text(if (range?.repeat == true) "Repeat on" else if (range != null) "Repeat off" else "Repeat")
                             }
                         }
-                        FilledIconButton(onClick = { controller?.run { if (playing || waiting) pause() else play() } },
-                            enabled = controller != null, modifier = Modifier.size(56.dp)) {
-                            Icon(if (playing || waiting) PauseIcon else Icons.Filled.PlayArrow, if (playing || waiting) "Pause" else if (ended) "Replay song" else "Play", Modifier.size(32.dp))
-                        }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            TextButton(onClick = { speedMenuOpen = true }) { Text("${speed}×") }
+                            TextButton(onClick = { speedMenuOpen = true }) { Text("Speed · ${speed}×") }
                             DropdownMenu(speedMenuOpen, { speedMenuOpen = false }) {
-                                SPEEDS.forEach { value -> DropdownMenuItem(text = { Text("${value}×") }, onClick = {
+                                SPEEDS.forEach { value -> DropdownMenuItem(text = { Text("${value}×") }, modifier = Modifier.semantics { selected = speed == value }, onClick = {
                                     controller?.setPlaybackSpeed(value); speedMenuOpen = false
                                 }) }
                             }
@@ -455,7 +508,7 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                     if (PracticeSession.configure(controller, replayRange)) {
                         studyPreview = true; controller?.seekTo(replayRange!!.startMs); controller?.play()
                     }
-                } }, onClose = { closeStudy() })
+                } }, onClose = { closeStudy() }, onResume = if (studyCanResume) ({ resumeStudy() }) else null)
         }
         Column(Modifier.fillMaxSize().padding(padding)) {
             playbackError?.let { message ->
@@ -472,7 +525,15 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                     }
                 }
             } else {
-                if (!lyricsHidden && !timed && effectiveFocus && !manualHintSeen) Text("Tap a nearby line to move through the words. This does not seek the audio.",
+                if (!lyricsHidden && !fixing && !swipeHintDismissed) Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Swipe left for next line · right for previous", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        swipeHintDismissed = true; prefs.swipeHintDismissed = true
+                        manualHintSeen = true; prefs.manualHintSeen = true
+                    }) { Text("Got it") }
+                }
+                else if (!lyricsHidden && !timed && effectiveFocus && !manualHintSeen) Text("Tap a nearby line to move through the words. This does not seek the audio.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 if (fixing) {
                     Text(shiftNotice ?: fixTimingHint(fixCount), Modifier.padding(horizontal = 24.dp))
@@ -491,12 +552,9 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                         Text("Try this passage from memory", style = MaterialTheme.typography.titleLarge)
                         TextButton(onClick = { lyricsHidden = false }) { Text("Reveal lyrics") }
                     } else FocusLyrics(lines, positions, cursor, active, effectiveFocus, timed, fixing, pinned, starts, wordsCache,
-                        onLine = { index ->
-                            if (fixing) fixLine(index)
-                            else if (!timed) { manualCursor = index; manualHintSeen = true; prefs.manualHintSeen = true }
-                            else starts.getOrNull(index)?.let { seek(it) }
-                        }, onNudge = { nudging = it }, onTime = { timePassage() },
-                        onWord = { index, word -> openStudy(index, word) })
+                        onLine = { navigateLine(it) }, onNudge = { nudging = it }, onTime = { timePassage() },
+                        onWord = { index, word -> openStudy(index, word) }, onStep = { stepLine(it) },
+                        swipesEnabled = !correcting && sheetLineIndex == null)
                 }
             }
         }
