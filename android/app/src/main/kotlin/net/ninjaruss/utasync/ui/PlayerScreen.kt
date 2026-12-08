@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -348,10 +349,6 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     }
     LaunchedEffect(sheetLineIndex, sheetLine) { if (sheetLineIndex != null && sheetLine == null) closeStudy() }
     fun inspectWords() { openStudy(cursor, null) }
-    fun toggleRepeat() {
-        if (range != null || timed && active >= 0) PracticeSession.toggle(controller)
-        else repeatOpen = true
-    }
     fun timePassage() { menuOpen = false; repeatOpen = false; scopedTapping = passage != null; tapping = true }
     fun navigateLine(index: Int) {
         if (fixing) fixLine(index)
@@ -423,19 +420,6 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 8.dp)) {
                     if (ended && range?.repeat != true) Text("Song finished", style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.align(Alignment.CenterHorizontally))
-                    if (passage != null) Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { if (waiting) controller?.play() else repeatOpen = true }, modifier = Modifier.weight(1f)) {
-                        Text(if (waiting) "Skip gap" else "Passage · lines ${passage.firstLineIndex + 1}–${passage.lastLineIndex + 1} ▾")
-                        }
-                        TextButton(onClick = { lyricsHidden = !lyricsHidden }) { Text(if (lyricsHidden) "Reveal lyrics" else "Hide lyrics") }
-                    }
-                    else if (range?.kind in listOf("line", "song")) TextButton(onClick = { repeatOpen = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text(if (range?.kind == "line") "Line ${(range?.firstLine ?: 0) + 1} ▾" else "Whole song ▾")
-                    }
-                    else if (savedPassage != null) TextButton(onClick = { if (validSaved != null) resumePassage(validSaved) else choosePassage() },
-                        modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text(if (validSaved != null) "Resume passage" else "Update saved passage")
-                    }
                     val from = passage?.startMs ?: 0L
                     val until = passage?.endMs ?: totalMs
                     val length = until - from
@@ -459,8 +443,20 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            TextButton(onClick = { toggleRepeat() }, enabled = totalMs > 0 && !correcting) {
-                                Text(if (range?.repeat == true) "Repeat on" else if (range != null) "Repeat off" else "Repeat")
+                            TextButton(onClick = { repeatOpen = true }, enabled = totalMs > 0 && !correcting,
+                                modifier = Modifier.semantics { contentDescription = "Open practice controls" }) {
+                                Column {
+                                    Text("Practice")
+                                    Text(when {
+                                        waiting -> "Waiting between repeats"
+                                        passage != null -> "Passage · lines ${passage.firstLineIndex + 1}–${passage.lastLineIndex + 1} ▾"
+                                        range?.kind == "line" -> "Line ${(range?.firstLine ?: 0) + 1} ▾"
+                                        range?.kind == "song" -> "Whole song ▾"
+                                        savedPassage != null -> "Saved passage"
+                                        else -> "Choose a target"
+                                    } + if (range != null) if (range?.repeat == true) " · on" else " · off" else "",
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -478,7 +474,7 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
     ) { padding ->
         if (menuOpen) LyricsControlsSheet(effectiveFocus, readingMode, lines.isNotEmpty(), !lyricsHidden && !currentWords.isNullOrEmpty(),
             onFocus = { if (passage != null) { passageFocus = it; prefs.setPassageFocus(songId, it) } else { focus = it; prefs.focus = it } }, onReading = { readingMode = it; readingSetting.mode = it },
-            onPractice = { choosePassage() }, onWords = { inspectWords() },
+            onWords = { inspectWords() },
             onSource = { menuOpen = false; sourcing = true }, onTap = { menuOpen = false; scopedTapping = false; tapping = true },
             onFix = { menuOpen = false; fixing = true }, onExport = { menuOpen = false; exportLrc.launch("${song?.title ?: "lyrics"}.lrc") },
             onSettings = { menuOpen = false; settingsOpen = true }, onClose = { menuOpen = false })
@@ -495,7 +491,7 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                 scope.launch { PracticeSession.configure(controller, null); if (continueAfterGap) controller?.play() }
             },
             onForget = { repeatOpen = false; scope.launch { controller?.pause(); PracticeSession.configure(controller, null); practiceDao.deletePassage(songId) } },
-            onClose = { repeatOpen = false })
+            onClose = { repeatOpen = false }, canResumeSaved = validSaved != null)
         if (sheetLine != null && !sheetWords.isNullOrEmpty()) {
             val index = lines.indexOf(sheetLine)
             val lineRange = repeatRange(starts, index, totalMs).takeUnless { it.isEmpty() || (index < lines.lastIndex && starts.getOrNull(index + 1) == null) }
@@ -545,6 +541,10 @@ fun PlayerScreen(songId: Long, dao: SongDao, onBack: () -> Unit) {
                 }
                 pastEndLines(starts.filterNotNull(), totalMs)?.let {
                     Text(pastEndWarning(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                }
+                if (passage != null) Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.End) {
+                    if (waiting) TextButton(onClick = { controller?.play() }) { Text("Skip gap") }
+                    TextButton(onClick = { lyricsHidden = !lyricsHidden }) { Text(if (lyricsHidden) "Reveal lyrics" else "Hide lyrics") }
                 }
                 Box(Modifier.weight(1f)) {
                     if (lyricsHidden) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,

@@ -16,7 +16,7 @@ remains available. The swipe hint can be dismissed; **Lyrics → Lyric navigatio
 keeps the instructions available.
 
 The footer has **Rewind 5 seconds / Forward 5 seconds**, a centered play button, and
-named Repeat and Speed controls. Seek buttons stay within an active passage's audio
+named Practice and Speed controls. Seek buttons stay within an active passage's audio
 boundaries. Lyrics, Repeat and word-study sheets keep **Done** above their scrolling
 content. An empty saved-passage state explains how to choose and save a passage.
 
@@ -34,9 +34,14 @@ audio boundaries: listen/scrub and use **Set start here / Set end here**, or edi
 as `m:ss.mmm`. Preview before **Save and practice**. One saved passage is remembered per song;
 reopening a song offers **Resume passage** without starting audio automatically.
 
-**Repeat** directly toggles the current target. The passage/line/song label opens options for
-optional 2/5-second gaps, changing the target or returning to the whole song. **Hide lyrics** and
-**Reveal lyrics** let you try a passage from memory. Playback speed remains in the footer.
+**Practice** always opens the same panel: choose a line, whole song or passage,
+resume a saved passage, and switch Repeat on/off there. The footer shows the target
+and repeat state; Speed stays directly accessible. Passage **Hide lyrics / Reveal
+lyrics** sits beside the lyric area, so recall practice does not add another footer row.
+The Lyrics sheet holds display, word inspection and timing/file tools.
+
+Repeat gaps remain optional (2/5 seconds), and a saved passage never starts audio
+without an explicit playback action.
 
 Active foreground practice keeps the display on; pausing or leaving the player releases it.
 You can still lock the phone for audio-only practice. Repetition and repeat gaps run in the

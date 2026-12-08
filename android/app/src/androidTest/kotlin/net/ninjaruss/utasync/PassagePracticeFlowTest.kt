@@ -97,6 +97,8 @@ class PassagePracticeFlowTest {
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
     }
+    private fun clickPractice() = clickDescription("Open practice controls")
+    private fun practiceShows(text: String) = nodes().any { it.text?.toString()?.contains(text) == true }
     private fun back() = instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
     private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
         instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
@@ -154,7 +156,7 @@ class PassagePracticeFlowTest {
     }
 
     @After fun cleanup() = runBlocking {
-        controller?.let { main { it.pause(); PracticeSession.set(it, null); it.release() } }
+        controller?.let { main { it.pause(); it.setPlaybackSpeed(1f); PracticeSession.set(it, null); it.release() } }
         if (songId != 0L) app.database.songDao().deleteSong(songId)
         fixture?.delete()
         app.unregisterActivityLifecycleCallbacks(lifecycle)
@@ -203,6 +205,10 @@ class PassagePracticeFlowTest {
 
     @Test fun timedSwipesAndFiveSecondControlsPreservePlayPauseAndNeverOpenWordStudy() = runBlocking {
         launch(allTimed = true)
+        clickPractice()
+        waitFor("Practice opens without changing repeat") { has("Repeat this line") }
+        main { assertNull(PracticeSession.range(controller)); assertFalse(controller!!.playWhenReady) }
+        click("Done")
         waitFor("one clear current lyric") { nodes().count { it.stateDescription?.toString() == "Current lyric" } == 1 }
         swipe()
         waitFor("next line at one second, paused") { var yes = false; main { yes = controller!!.currentPosition == 1000L && !controller!!.playWhenReady }; yes }
@@ -231,8 +237,8 @@ class PassagePracticeFlowTest {
         val lines = app.database.songDao().observeLines(songId).first()
         app.database.practiceDao().savePassage(PracticePassage(songId, 1, 3, 1000, 6000,
             lyricsFingerprint(lines), fixture!!.toURI().toString()))
-        click("Resume passage")
-        waitFor("manual passage") { has("Passage · lines 2–4 ▾") }
+        clickPractice(); click("Resume passage")
+        waitFor("manual passage") { practiceShows("Passage · lines 2–4 ▾") }
         click("Lyrics"); click("Focus"); click("Done")
         waitFor("manual selection cue") { selectedForReading() != null }
         var before = 0L
@@ -260,8 +266,8 @@ class PassagePracticeFlowTest {
 
     @Test fun wordStudyResumesOnlyExplicitlyAndRestoresThePassageAfterReplay() = runBlocking {
         launch(timedPassage = true)
-        click("Resume passage")
-        waitFor("passage") { has("Passage · lines 2–4 ▾") }
+        clickPractice(); click("Resume passage")
+        waitFor("passage") { practiceShows("Passage · lines 2–4 ▾") }
         var original: net.ninjaruss.utasync.playback.PracticeRange? = null
         main { original = PracticeSession.range(controller); controller!!.seekTo(1200); controller!!.play() }
         waitFor("playing") { var yes = false; main { yes = controller!!.isPlaying }; yes }
@@ -278,7 +284,9 @@ class PassagePracticeFlowTest {
         assertFalse("already-paused study has no resume permission", has("Resume song"))
         back()
         waitFor("Back closed study") { !has("Words in this line") }
-        main { controller!!.seekTo(1200); controller!!.play() }
+        // Hold the known middle line while accessibility navigation opens its study
+        // sheet; otherwise a slow emulator can legitimately reach the last line.
+        main { controller!!.setPlaybackSpeed(.25f); controller!!.seekTo(1200); controller!!.play() }
         waitFor("playing before replay") { var yes = false; main { yes = controller!!.isPlaying }; yes }
         click("Lyrics"); click("Words in this line")
         waitFor("replay and resume available") { has("Replay line") && has("Resume song") }
@@ -293,6 +301,10 @@ class PassagePracticeFlowTest {
         app.database.songDao().replaceLines(songId, old.map { it.copy(text = "変更した練習文") })
         waitFor("changed words close stale study") { !has("Words in this line") }
         main { assertFalse(controller!!.playWhenReady) }
+        clickPractice()
+        waitFor("stale saved passage is clearly labelled") { has("Update saved passage") }
+        assertFalse(has("Resume passage"))
+        click("Done")
     }
 
     @Test fun swipeHintDismissalPersistsAndSheetExitsRemainVisibleAtLargeType() = runBlocking {
@@ -313,7 +325,7 @@ class PassagePracticeFlowTest {
             val bounds = android.graphics.Rect().also(done::getBoundsInScreen)
             assertTrue("Done stays above the scrolling sheet content", bounds.top >= 0 && bounds.bottom <= context.resources.displayMetrics.heightPixels)
             screenshot("controls-help-large-type")
-            click("Done"); click("Repeat")
+            click("Done"); clickPractice()
             waitFor("saved-passage empty guidance") { has("Choose a passage to save its words and audio for practice.") }
             assertTrue(has("Done"))
             click("Done")
@@ -325,7 +337,7 @@ class PassagePracticeFlowTest {
     @Test fun untimedSongCanBecomeAStoredPracticePassageWithoutAnyLineTiming() = runBlocking {
         launch()
         assertTrue(has("Untimed lyrics"))
-        click("Lyrics"); click("Practice a passage")
+        clickPractice(); click("Choose passage")
         waitFor("choose words") { has("Choose words") }
         click(words[0]); click(words[2]); click("Continue")
         waitFor("choose audio") { has("Choose audio") }
@@ -345,7 +357,7 @@ class PassagePracticeFlowTest {
             done
         }
         click("Save and practice")
-        waitFor("stored passage player") { has("Passage · lines 1–3 ▾") }
+        waitFor("stored passage player") { practiceShows("Passage · lines 1–3 ▾") }
         val stored = app.database.practiceDao().observePassage(songId).first()!!
         assertEquals(1000L, stored.startMs); assertEquals(4000L, stored.endMs)
         assertEquals(0, stored.firstLineIndex); assertEquals(2, stored.lastLineIndex)
@@ -403,19 +415,21 @@ class PassagePracticeFlowTest {
         waitFor("study preview starts") { var yes = false; main { yes = controller!!.isPlaying && PracticeSession.range(controller)?.kind == "study" }; yes }
         waitFor("study preview ends once") { var yes = false; main { yes = !controller!!.playWhenReady && controller!!.currentPosition == 4000L }; yes }
         click("Done")
-        waitFor("practice restored after study") { has("Passage · lines 1–3 ▾") }
-        click("Repeat on")
-        waitFor("repeat toggles directly") { has("Repeat off") && !has("Pause between repeats") }
-        click("Repeat off")
-        click("Passage · lines 1–3 ▾"); click("Show whole song")
-        waitFor("saved passage remains available") { has("Resume passage") }
+        waitFor("practice restored after study") { practiceShows("Passage · lines 1–3 ▾") }
+        clickPractice(); clickDescription("Repeat practice")
+        waitFor("repeat disabled in practice") { has("Repeat off") }
+        main { assertFalse(PracticeSession.range(controller)!!.repeat) }
+        clickDescription("Repeat practice")
+        waitFor("repeat enabled in practice") { has("Repeat on") }
+        click("Show whole song")
+        waitFor("saved passage remains available") { practiceShows("Saved passage") }
         assertEquals(stored, app.database.practiceDao().observePassage(songId).first())
     }
 
     @Test fun fullyTimedPassageFollowsInsideAnOtherwiseUntimedSongAndPreservesItsPin() = runBlocking {
         launch(timedPassage = true)
-        click("Resume passage")
-        waitFor("passage ready") { has("Passage · lines 2–4 ▾") }
+        clickPractice(); click("Resume passage")
+        waitFor("passage ready") { practiceShows("Passage · lines 2–4 ▾") }
         assertFalse(has("Untimed lyrics"))
         val pin = app.database.songDao().anchors(songId).single()
         clickDescription("Play")
@@ -439,9 +453,9 @@ class PassagePracticeFlowTest {
         val lines = dao.observeLines(songId).first()
         app.database.practiceDao().savePassage(PracticePassage(songId, 1, 3, 1000, 4000,
             lyricsFingerprint(lines), fixture!!.toURI().toString()))
-        click("Resume passage")
-        waitFor("passage") { has("Passage · lines 2–4 ▾") }
-        click("Passage · lines 2–4 ▾"); click("Time these lines")
+        clickPractice(); click("Resume passage")
+        waitFor("passage") { practiceShows("Passage · lines 2–4 ▾") }
+        clickPractice(); click("Time these lines")
         waitFor("scoped capture") { has("Time these lines") && has("TAP") }
         waitFor("capture range ready") { var yes = false; main { yes = PracticeSession.range(controller)?.kind == "capture" }; yes }
         for (ms in listOf(1500L, 2500L, 3500L)) {
@@ -449,7 +463,7 @@ class PassagePracticeFlowTest {
             click("TAP")
         }
         click("Save (3)")
-        waitFor("practice restored") { has("Passage · lines 2–4 ▾") }
+        waitFor("practice restored") { practiceShows("Passage · lines 2–4 ▾") }
         waitFor("selected lines follow") { !has("Untimed lyrics") }
         val pins = dao.anchors(songId)
         assertEquals(listOf(1, 2, 3, 5), pins.map { it.lineIndex })
@@ -466,7 +480,7 @@ class PassagePracticeFlowTest {
         })
         waitFor("fully timed sheet") { !has("Untimed lyrics") }
         main { controller!!.seekTo(6500) }
-        click("Repeat")
+        clickPractice(); click("Repeat this line")
         waitFor("last line target") { var yes = false; main { yes = PracticeSession.range(controller)?.let { it.kind == "line" && it.startMs == 6500L && it.endMs == 8000L } == true }; yes }
         main {
             assertTrue("session exposes Repeat to external player controls", controller!!.availableSessionCommands.contains(
@@ -515,12 +529,12 @@ class PassagePracticeFlowTest {
             main { controller!!.pause() }
         } finally { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("cmd statusbar collapse") }
         waitFor("player returns") { has("Lyrics") }
-        click("Line 6 ▾"); click("Repeat whole song")
-        waitFor("explicit song repeat") { has("Whole song ▾") && has("Repeat on") }
+        clickPractice(); click("Repeat whole song")
+        waitFor("explicit song repeat") { practiceShows("Whole song ▾ · on") }
         main { controller!!.seekTo(7500); controller!!.play() }
         waitFor("whole-song repeat restarts") { var yes = false; main { yes = controller!!.isPlaying && controller!!.currentPosition < 1000 }; yes }
         main { controller!!.pause() }
-        click("Repeat on")
+        clickPractice(); clickDescription("Repeat practice"); click("Done")
         main { controller!!.seekTo(7900); controller!!.play() }
         waitFor("finished message") { has("Song finished") }
         screenshot("song-finished")
